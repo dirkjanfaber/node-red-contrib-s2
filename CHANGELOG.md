@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `s2-rm` and `s2-resource` accepted a `RevokeObject` whose `object_type` named another control type than the open instruction with that ID. A queued instruction was then revoked anyway, and one already passed on to the flow got OK without a `REVOKED`. They now answer such a revoke with `PERMANENT_ERROR`. (#123)
+
 ## [1.1.1]
 
 ### Changed

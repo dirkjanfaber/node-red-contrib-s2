@@ -337,33 +337,34 @@ describe('S2Session sendSystemDescription', () => {
   })
 })
 
-describe('S2Session instruction handling', () => {
-  const executionTime = new Date(Date.now() + 60000).toISOString()
+const executionTime = new Date(Date.now() + 60000).toISOString()
 
-  // Each instruction message type has its own required fields per the S2 schema - these are the
-  // minimum extra fields (beyond message_type/message_id/id) each needs to pass validation.
-  const instructionFixtures: Record<string, Record<string, unknown>> = {
-    [MessageType.FRBC_INSTRUCTION]: {
-      actuator_id: 'act-1', operation_mode: 'mode-1', operation_mode_factor: 1, execution_time: executionTime, abnormal_condition: false
-    },
-    [MessageType.DDBC_INSTRUCTION]: {
-      execution_time: executionTime, abnormal_condition: false, actuator_id: 'act-1', operation_mode_id: 'mode-1', operation_mode_factor: 1
-    },
-    [MessageType.OMBC_INSTRUCTION]: {
-      execution_time: executionTime, operation_mode_id: 'mode-1', operation_mode_factor: 1, abnormal_condition: false
-    },
-    [MessageType.PEBC_INSTRUCTION]: {
-      execution_time: executionTime, abnormal_condition: false, power_constraints_id: 'pc-1',
-      power_envelopes: [{
-        id: 'env-1',
-        commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC',
-        power_envelope_elements: [{ duration: 60000, upper_limit: 1000, lower_limit: -1000 }]
-      }]
-    },
-    [MessageType.PPBC_SCHEDULE_INSTRUCTION]: {
-      power_profile_id: 'pp-1', sequence_container_id: 'sc-1', power_sequence_id: 'ps-1', execution_time: executionTime, abnormal_condition: false
-    }
+// Each instruction message type has its own required fields per the S2 schema - these are the
+// minimum extra fields (beyond message_type/message_id/id) each needs to pass validation.
+const instructionFixtures: Record<string, Record<string, unknown>> = {
+  [MessageType.FRBC_INSTRUCTION]: {
+    actuator_id: 'act-1', operation_mode: 'mode-1', operation_mode_factor: 1, execution_time: executionTime, abnormal_condition: false
+  },
+  [MessageType.DDBC_INSTRUCTION]: {
+    execution_time: executionTime, abnormal_condition: false, actuator_id: 'act-1', operation_mode_id: 'mode-1', operation_mode_factor: 1
+  },
+  [MessageType.OMBC_INSTRUCTION]: {
+    execution_time: executionTime, operation_mode_id: 'mode-1', operation_mode_factor: 1, abnormal_condition: false
+  },
+  [MessageType.PEBC_INSTRUCTION]: {
+    execution_time: executionTime, abnormal_condition: false, power_constraints_id: 'pc-1',
+    power_envelopes: [{
+      id: 'env-1',
+      commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC',
+      power_envelope_elements: [{ duration: 60000, upper_limit: 1000, lower_limit: -1000 }]
+    }]
+  },
+  [MessageType.PPBC_SCHEDULE_INSTRUCTION]: {
+    power_profile_id: 'pp-1', sequence_container_id: 'sc-1', power_sequence_id: 'ps-1', execution_time: executionTime, abnormal_condition: false
   }
+}
+
+describe('S2Session instruction handling', () => {
   const instructionTypes = Object.keys(instructionFixtures)
 
   function connectedSession () {
@@ -798,8 +799,6 @@ describe('S2Session RevokeObject', () => {
     return mocks
   }
 
-  const instruction = { message_type: MessageType.OMBC_INSTRUCTION, message_id: 'm1', id: 'instr-1', execution_time: '2026-01-01T00:00:00Z', operation_mode_id: 'mode-1', operation_mode_factor: 1, abnormal_condition: false }
-
   it.each([
     { what: 'an open FRBC instruction', before: [], type: 'FRBC.Instruction', status: 'OK', forwarded: true },
     { what: 'an FRBC instruction that is still STARTED', before: ['STARTED'], type: 'FRBC.Instruction', status: 'OK', forwarded: true },
@@ -813,11 +812,14 @@ describe('S2Session RevokeObject', () => {
     { what: 'a SUCCEEDED instruction', before: ['STARTED', 'SUCCEEDED'], type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
     { what: 'an ABORTED instruction', before: ['ABORTED'], type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
     { what: 'a PEBC instruction from an earlier session', before: null, type: 'PEBC.Instruction', status: 'OK', forwarded: true },
-    { what: 'an object that is not an instruction', before: null, type: 'PEBC.PowerConstraints', status: 'OK', forwarded: true }
-  ] as const)('answers a RevokeObject for $what with $status', ({ before, type, status, forwarded }) => {
+    { what: 'an object that is not an instruction', before: null, type: 'PEBC.PowerConstraints', status: 'OK', forwarded: true },
+    { what: 'an open OMBC instruction named as FRBC', before: [], open: 'OMBC.Instruction', type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
+    { what: 'an open FRBC instruction named as PEBC', before: [], open: 'FRBC.Instruction', type: 'PEBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false }
+  ] as const)('answers a RevokeObject for $what with $status', ({ before, open, type, status, forwarded }) => {
     const { session, onSend, onMessage } = connectedSession()
     if (before) {
-      session.handleMessage(raw(instruction))
+      const openType = open ?? type
+      session.handleMessage(raw({ message_type: openType, message_id: 'm1', id: 'instr-1', ...instructionFixtures[openType] }))
       for (const s of before) session.sendInstructionStatus('instr-1', s)
     }
     onSend.mockClear()
@@ -833,7 +835,7 @@ describe('S2Session RevokeObject', () => {
 
   it('forgets the oldest open instruction beyond 1000', () => {
     const { session, onSend } = connectedSession()
-    for (let i = 0; i <= 1000; i++) session.handleMessage(raw({ ...instruction, message_id: `m${i}`, id: `instr-${i}` }))
+    for (let i = 0; i <= 1000; i++) session.handleMessage(raw({ message_type: MessageType.FRBC_INSTRUCTION, message_id: `m${i}`, id: `instr-${i}`, ...instructionFixtures[MessageType.FRBC_INSTRUCTION] }))
     onSend.mockClear()
 
     for (const i of [0, 1000]) session.handleMessage(raw({ message_type: MessageType.REVOKE_OBJECT, message_id: `rv${i}`, object_id: `instr-${i}`, object_type: 'FRBC.Instruction' }))
