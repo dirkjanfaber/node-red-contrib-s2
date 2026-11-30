@@ -53,6 +53,9 @@ const FINAL_INSTRUCTION_STATUSES: InstructionStatusValue[] = [
 
 const REVOCABLE_INSTRUCTION_TYPES: string[] = [MessageType.FRBC_INSTRUCTION, MessageType.PEBC_INSTRUCTION]
 
+// How long a PEBC revoke waits for s2-pebc's REVOKED before it is rejected.
+const REVOKED_TIMEOUT_MS = 2000
+
 /** Control-type-namespaced status payload, e.g. `{ ombc: OMBCStatusConfig }`. */
 export interface StatusPayload {
   ombc?: OMBCStatusConfig
@@ -115,6 +118,7 @@ export class S2Session {
   private readonly _retryTimers: Map<string, ReturnType<typeof setTimeout>>
   private readonly _warnedNullFields: Set<string>
   private readonly _openInstructions: Map<string, string>
+  private readonly _pendingRevokes: Map<string, { instructionId: string, timer: ReturnType<typeof setTimeout> }>
   private _state: StateValue
   private _selectedControlType: ControlTypeValue | string
   private _lastKeepAlive: Date | null
@@ -134,6 +138,7 @@ export class S2Session {
     this._retryTimers = new Map()
     this._warnedNullFields = new Set()
     this._openInstructions = new Map()
+    this._pendingRevokes = new Map()
 
     this._state = State.HANDSHAKING
     this._selectedControlType = ControlType.NO_SELECTION
@@ -156,6 +161,8 @@ export class S2Session {
     }
     this._retryTimers.clear()
     this._sentMessages.clear()
+    for (const { timer } of this._pendingRevokes.values()) clearTimeout(timer)
+    this._pendingRevokes.clear()
   }
 
   /**
@@ -265,9 +272,16 @@ export class S2Session {
           this._send(makeReceptionStatus(msg.message_id as string, ReceptionStatusResult.PERMANENT_ERROR, `No open ${msg.object_type as string} ${msg.object_id as string}`))
           break
         }
+        // Only s2-pebc knows whether it holds a PEBC instruction. It sends REVOKED if it does, and
+        // EN 50491-12-2 §9.3.6 allows OK only after that status, so wait for it before answering.
+        if (msg.object_type === MessageType.PEBC_INSTRUCTION) {
+          this._awaitRevoked(msg.message_id as string, msg.object_id as string)
+          this._onMessage(msg)
+          break
+        }
         // Forward before answering: s2-rm sends REVOKED for an instruction it still holds, and
         // EN 50491-12-2 §9.6.10 requires that status by the time the CEM gets the OK. One already
-        // passed on is revoked only by s2-frbc or s2-pebc, whose REVOKED follows the OK.
+        // passed on is revoked only by s2-frbc, whose REVOKED follows the OK.
         this._onMessage(msg)
         if ((msg.object_type as string).endsWith('Instruction') && this._openInstructions.has(msg.object_id as string) &&
             !REVOCABLE_INSTRUCTION_TYPES.includes(msg.object_type as string)) {
@@ -400,6 +414,15 @@ export class S2Session {
   sendInstructionStatus (instructionId: string, status: InstructionStatusValue): void {
     if (FINAL_INSTRUCTION_STATUSES.includes(status)) this._openInstructions.delete(instructionId)
     this._send(makeInstructionStatusUpdate(instructionId, status))
+    if (status !== InstructionStatus.REVOKED) return
+    for (const [messageId, revoke] of this._pendingRevokes) {
+      if (revoke.instructionId === instructionId) {
+        clearTimeout(revoke.timer)
+        this._pendingRevokes.delete(messageId)
+        this._send(makeReceptionStatus(messageId, ReceptionStatusResult.OK))
+        return
+      }
+    }
   }
 
   // -- private --
@@ -458,6 +481,16 @@ export class S2Session {
     if (controlType === ControlType.PEBC && this._pebcPowerConstraints) {
       this._send(makePEBCPowerConstraints(this._pebcPowerConstraints))
     }
+  }
+
+  private _awaitRevoked (messageId: string, instructionId: string): void {
+    // A CEM may resend a revoke it got no answer for yet; the first one's timer answers both.
+    if (this._pendingRevokes.has(messageId)) return
+    const timer = setTimeout(() => {
+      this._pendingRevokes.delete(messageId)
+      this._send(makeReceptionStatus(messageId, ReceptionStatusResult.PERMANENT_ERROR, `Instruction ${instructionId} was not revoked`))
+    }, REVOKED_TIMEOUT_MS)
+    this._pendingRevokes.set(messageId, { instructionId, timer })
   }
 
   private _ackAndForward (msg: S2IncomingMessage): void {

@@ -802,7 +802,6 @@ describe('S2Session RevokeObject', () => {
   it.each([
     { what: 'an open FRBC instruction', before: [], type: 'FRBC.Instruction', status: 'OK', forwarded: true },
     { what: 'an FRBC instruction that is still STARTED', before: ['STARTED'], type: 'FRBC.Instruction', status: 'OK', forwarded: true },
-    { what: 'an open PEBC instruction', before: [], type: 'PEBC.Instruction', status: 'OK', forwarded: true },
     { what: 'an open OMBC instruction', before: [], type: 'OMBC.Instruction', status: 'PERMANENT_ERROR', forwarded: true },
     { what: 'an open PPBC instruction', before: [], type: 'PPBC.ScheduleInstruction', status: 'PERMANENT_ERROR', forwarded: true },
     { what: 'an unknown instruction', before: null, type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
@@ -811,7 +810,6 @@ describe('S2Session RevokeObject', () => {
     { what: 'a REVOKED instruction', before: ['REVOKED'], type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
     { what: 'a SUCCEEDED instruction', before: ['STARTED', 'SUCCEEDED'], type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
     { what: 'an ABORTED instruction', before: ['ABORTED'], type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
-    { what: 'a PEBC instruction from an earlier session', before: null, type: 'PEBC.Instruction', status: 'OK', forwarded: true },
     { what: 'an object that is not an instruction', before: null, type: 'PEBC.PowerConstraints', status: 'OK', forwarded: true },
     { what: 'an open OMBC instruction named as FRBC', before: [], open: 'OMBC.Instruction', type: 'FRBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false },
     { what: 'an open FRBC instruction named as PEBC', before: [], open: 'FRBC.Instruction', type: 'PEBC.Instruction', status: 'PERMANENT_ERROR', forwarded: false }
@@ -831,6 +829,77 @@ describe('S2Session RevokeObject', () => {
       expect.objectContaining({ message_type: MessageType.RECEPTION_STATUS, subject_message_id: 'rv1', status })
     ])
     expect(onMessage).toHaveBeenCalledTimes(forwarded ? 1 : 0)
+  })
+
+  describe('for a PEBC instruction', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    const pebcInstruction = { message_type: MessageType.PEBC_INSTRUCTION, message_id: 'm1', id: 'instr-1', ...instructionFixtures[MessageType.PEBC_INSTRUCTION] }
+    const revoke = (messageId: string) => ({ message_type: MessageType.REVOKE_OBJECT, message_id: messageId, object_id: 'instr-1', object_type: 'PEBC.Instruction' })
+    const sent = (onSend: jest.Mock) => onSend.mock.calls.map(c => c[0].status_type ?? `${c[0].subject_message_id as string} ${c[0].status as string}`)
+
+    it.each([
+      { what: 'an open instruction', open: true },
+      { what: 'an instruction from an earlier session', open: false }
+    ])('answers OK after s2-pebc reports REVOKED for $what', ({ open }) => {
+      const { session, onSend, onMessage } = connectedSession()
+      if (open) session.handleMessage(raw(pebcInstruction))
+      onSend.mockClear()
+      onMessage.mockClear()
+
+      session.handleMessage(raw(revoke('rv1')))
+      expect(onMessage).toHaveBeenCalledTimes(1)
+      expect(onSend).not.toHaveBeenCalled()
+      session.sendInstructionStatus('instr-1', InstructionStatus.REVOKED)
+      jest.advanceTimersByTime(2000)
+
+      expect(sent(onSend)).toEqual(['REVOKED', 'rv1 OK'])
+    })
+
+    it('answers PERMANENT_ERROR when s2-pebc reports no REVOKED within 2 seconds', () => {
+      const { session, onSend } = connectedSession()
+
+      session.handleMessage(raw(revoke('rv1')))
+      session.sendInstructionStatus('instr-1', InstructionStatus.STARTED)
+      jest.advanceTimersByTime(1999)
+      expect(sent(onSend)).toEqual(['STARTED'])
+      jest.advanceTimersByTime(1)
+
+      expect(sent(onSend)).toEqual(['STARTED', 'rv1 PERMANENT_ERROR'])
+    })
+
+    it('answers only the first of two revokes for the same instruction with OK', () => {
+      const { session, onSend } = connectedSession()
+
+      session.handleMessage(raw(revoke('rv1')))
+      session.handleMessage(raw(revoke('rv2')))
+      session.sendInstructionStatus('instr-1', InstructionStatus.REVOKED)
+      jest.advanceTimersByTime(2000)
+
+      expect(sent(onSend)).toEqual(['REVOKED', 'rv1 OK', 'rv2 PERMANENT_ERROR'])
+    })
+
+    it('answers a resent revoke once', () => {
+      const { session, onSend } = connectedSession()
+
+      session.handleMessage(raw(revoke('rv1')))
+      session.handleMessage(raw(revoke('rv1')))
+      session.sendInstructionStatus('instr-1', InstructionStatus.REVOKED)
+      jest.advanceTimersByTime(2000)
+
+      expect(sent(onSend)).toEqual(['REVOKED', 'rv1 OK'])
+    })
+
+    it('answers nothing after dispose', () => {
+      const { session, onSend } = connectedSession()
+
+      session.handleMessage(raw(revoke('rv1')))
+      session.dispose()
+      jest.advanceTimersByTime(2000)
+
+      expect(onSend).not.toHaveBeenCalled()
+    })
   })
 
   it('forgets the oldest open instruction beyond 1000', () => {

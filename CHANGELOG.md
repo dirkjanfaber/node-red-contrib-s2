@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - `s2-rm` and `s2-resource` accepted a `RevokeObject` whose `object_type` named another control type than the open instruction with that ID. A queued instruction was then revoked anyway, and one already passed on to the flow got OK without a `REVOKED`. They now answer such a revoke with `PERMANENT_ERROR`. (#123)
+- `s2-rm` and `s2-resource` answered OK to every revoke of a PEBC instruction, also one that `s2-pebc` no longer held, for example after it was revoked already. They now answer OK only after the instruction is reported `REVOKED`, and `PERMANENT_ERROR` if that doesn't happen within 2 seconds. A flow that handles PEBC instructions without `s2-pebc` must send an `InstructionStatus` command with `REVOKED` to get OK. (#122)
 
 ## [1.1.1]
 

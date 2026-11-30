@@ -203,7 +203,8 @@ On forwarding, the RM sends `InstructionStatusUpdate(STARTED)`, unless "Skip ins
 checked in the RM config. A `RevokeObject` for a queued instruction removes it and sends `REVOKED`;
 one for an unknown or finished instruction, for an instruction of another type, or for an OMBC or
 PPBC instruction already forwarded, is rejected with `PERMANENT_ERROR`. PEBC instructions skip this queue: `s2-pebc` schedules them itself,
-keeps them across sessions and answers their revokes.
+keeps them across sessions and sends `REVOKED` for a revoked instruction it holds. The RM answers a
+PEBC revoke with OK once that `REVOKED` is sent, or with `PERMANENT_ERROR` if none follows within 2 seconds.
 
 ### 5. Disconnect
 
