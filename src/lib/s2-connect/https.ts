@@ -50,6 +50,10 @@ export function requestJson (method: 'GET' | 'POST', url: string, trust: Trust, 
       const root = rootOf(cert)
       const chunks: Buffer[] = []
       res.on('data', (chunk: Buffer) => chunks.push(chunk))
+      // A connection lost mid-response ends neither in 'end' nor in a request 'error' or 'timeout'.
+      res.on('close', () => {
+        if (!res.complete) reject(new Error(`${url} closed the connection before its answer was complete`))
+      })
       res.on('end', () => {
         let parsed: unknown
         try {
@@ -57,13 +61,19 @@ export function requestJson (method: 'GET' | 'POST', url: string, trust: Trust, 
         } catch {
           parsed = undefined
         }
-        resolve({
-          status: res.statusCode || 0,
-          body: parsed,
-          fingerprint: createHash('sha256').update(cert.raw).digest(),
-          authorized: socket.authorized,
-          rootPem: root && new X509Certificate(root.raw).toString()
-        })
+        // Outside the executor, so a certificate that can't be read must reject here, or it
+        // would be an uncaught exception.
+        try {
+          resolve({
+            status: res.statusCode || 0,
+            body: parsed,
+            fingerprint: createHash('sha256').update(cert.raw).digest(),
+            authorized: socket.authorized,
+            rootPem: root && new X509Certificate(root.raw).toString()
+          })
+        } catch (err) {
+          reject(err)
+        }
       })
     })
     req.on('timeout', () => req.destroy(new Error(`${url} did not answer within ${REQUEST_TIMEOUT_MS / 1000} s`)))

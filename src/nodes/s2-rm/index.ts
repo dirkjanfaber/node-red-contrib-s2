@@ -130,7 +130,8 @@ export = function (RED: NodeRedApp): void {
     // the protocol (wss->https, ws->http) to get the REST API base URL.
     if (config.cem) {
       const cemConfig = RED.nodes.getNode(config.cem) as S2CemConfigNode | null
-      if (cemConfig && cemConfig.url) {
+      // With S2 Connect, url and credentials are left over from WebSocket mode, maybe for another CEM.
+      if (cemConfig && cemConfig.url && cemConfig.connection !== 's2connect') {
         const wsUrl = new URL(cemConfig.url)
         const restProtocol = wsUrl.protocol === 'wss:' ? 'https:' : 'http:'
         const apiPrefix = cemConfig.apiPrefix || ''

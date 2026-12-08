@@ -76,4 +76,20 @@ describe('S2WebSocketTransport - resolveConnection', () => {
     transport.disconnect()
     jest.useRealTimers()
   })
+
+  it('opens one connection when reconnected while a resolve is pending', async () => {
+    const resolves: Array<() => void> = []
+    const transport = new S2WebSocketTransport({
+      url: 'https://cem.local/pairing/',
+      resolveConnection: () => new Promise((resolve) => resolves.push(() => resolve({ url: 'wss://cem.local/ws', options: {} })))
+    })
+    transport.connect()
+    transport.disconnect()
+    transport.connect()
+    resolves.forEach((resolve) => resolve())
+    await new Promise(resolve => setImmediate(resolve))
+
+    expect(MockWebSocket).toHaveBeenCalledTimes(1)
+    transport.disconnect()
+  })
 })

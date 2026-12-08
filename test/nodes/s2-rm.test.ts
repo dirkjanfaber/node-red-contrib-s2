@@ -290,6 +290,14 @@ describe('s2-rm - flow context tracking', () => {
     )
   })
 
+  it('does not publish the REST API of a CEM that uses S2 Connect', () => {
+    const cemConfig = { connection: 's2connect', pairingUrl: 'https://cem-host/pairing/', url: 'wss://old-cem/s2/ws/', credentials: { username: 'user', password: 'pass' } }
+    const { flowContext } = setupNode({ cem: 'cem-cfg-id' }, DEFAULT_RM_CONFIG, {}, cemConfig)
+
+    expect(flowContext.cemFlexInstructionUrl).toBeUndefined()
+    expect(flowContext.cemApiAuth).toBeUndefined()
+  })
+
   it('does not set cemFlexInstructionUrl when cem reference is not configured', () => {
     const { flowContext } = setupNode({}, DEFAULT_RM_CONFIG)
 

@@ -51,6 +51,8 @@ export class S2WebSocketTransport extends EventEmitter {
   private _reconnectTimer: ReturnType<typeof setTimeout> | null
   private _heartbeatTimer: ReturnType<typeof setInterval> | null
   private _intentionalClose: boolean
+  // Counts connect() and disconnect() calls, so a connection resolved for an earlier one is dropped.
+  private _connectGeneration: number
   private _currentReconnectInterval: number
   private _isAlive: boolean
   private _lastContact: Date | null
@@ -66,6 +68,7 @@ export class S2WebSocketTransport extends EventEmitter {
     this._reconnectTimer = null
     this._heartbeatTimer = null
     this._intentionalClose = false
+    this._connectGeneration = 0
     this._currentReconnectInterval = reconnectInterval
     this._isAlive = false
     this._lastContact = null
@@ -76,6 +79,7 @@ export class S2WebSocketTransport extends EventEmitter {
    */
   connect (): void {
     this._intentionalClose = false
+    this._connectGeneration++
     this._doConnect()
   }
 
@@ -84,6 +88,7 @@ export class S2WebSocketTransport extends EventEmitter {
    */
   disconnect (): void {
     this._intentionalClose = true
+    this._connectGeneration++
     this._stopHeartbeat()
     if (this._reconnectTimer) {
       clearTimeout(this._reconnectTimer)
@@ -126,11 +131,14 @@ export class S2WebSocketTransport extends EventEmitter {
       this._open(this._url, this._headers && { headers: this._headers })
       return
     }
+    const generation = this._connectGeneration
     this._resolveConnection().then(({ url, options }) => {
-      if (!this._intentionalClose) this._open(url, options)
+      if (generation === this._connectGeneration) this._open(url, options)
     }, (err: Error) => {
+      if (generation !== this._connectGeneration) return
       this.emit('error', err)
-      if (!this._intentionalClose) this._scheduleReconnect()
+      // An error listener may have called disconnect().
+      if (generation === this._connectGeneration) this._scheduleReconnect()
     })
   }
 

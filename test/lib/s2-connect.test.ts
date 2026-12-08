@@ -12,6 +12,7 @@ import { createHmac, X509Certificate } from 'crypto'
 import { WebSocketServer } from 'ws'
 import { pair, initiateSession, NotPairedError, Pairing } from '../../src/lib/s2-connect/client'
 import { PairingStore } from '../../src/lib/s2-connect/store'
+import { requestJson } from '../../src/lib/s2-connect/https'
 import { registerPairingApi, S2ConnectSessions } from '../../src/lib/s2-connect/node-red'
 import { S2WebSocketTransport } from '../../src/lib/transport/websocket'
 
@@ -192,6 +193,22 @@ describe('pair', () => {
     cem = await startCem()
     await pair(cem.pairingUrl, 'A0-ABC123', RM)
     expect(cem.bodies['/pairing/v1/requestPairing']).toMatchObject({ nodeIdAlias: 'A0', clientNodeDescription: RM, supportedS2MessageVersions: ['0.0.2-beta'] })
+  })
+})
+
+describe('requestJson', () => {
+  it('fails when the server closes the connection before its answer is complete', async () => {
+    const server = https.createServer(certificate, (req, res) => {
+      res.writeHead(200, { 'Content-Length': '100', 'Content-Type': 'application/json' })
+      res.write('{"a":', () => req.socket.destroy())
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      await expect(requestJson('GET', `https://127.0.0.1:${(server.address() as AddressInfo).port}/`, 'first-use'))
+        .rejects.toThrow(/closed the connection/)
+    } finally {
+      server.close()
+    }
   })
 })
 

@@ -28,6 +28,8 @@
     },
     oneditprepare: function () {
       window.__s2Common.initializeTooltips()
+      // a config saved before S2 Connect has no connection: it uses WebSocket
+      if (!this.connection) $('#node-config-input-connection').val('websocket')
       $('#node-config-input-connection').on('change', function () {
         const s2Connect = $(this).val() === 's2connect'
         $('.s2-cem-websocket-row').toggle(!s2Connect)
