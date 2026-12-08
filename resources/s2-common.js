@@ -188,3 +188,54 @@ window.__s2Common.initializeTooltips = function () {
     }
   })
 }
+
+// S2 Connect: shows, and makes, the pairing of the RM that rm() describes ({ id, brand,
+// modelName, userDefinedName }) with the CEM picked in cemSelect, if that CEM uses S2 Connect.
+// Returns the function that shows the pairing again, e.g. after the resource ID changed.
+window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) {
+  const $section = $(section)
+  const $state = $section.find('.s2-connect-state')
+  const $code = $section.find('.s2-connect-code')
+  const $pair = $section.find('.s2-connect-pair')
+  const apiUrl = (RED.settings.apiRootUrl || '') + 's2/s2-connect/'
+
+  function cem () {
+    const config = RED.nodes.node($(cemSelect).val())
+    return config && config.connection === 's2connect' ? config : null
+  }
+
+  function showPaired (server) {
+    $state.text('Paired with ' + [server.brand, server.modelName, server.userDefinedName].filter(Boolean).join(' '))
+  }
+
+  function refresh () {
+    const config = cem()
+    $section.toggle(!!config)
+    if (!config) return
+    $state.text('Not paired')
+    $.getJSON(apiUrl + 'pairing/' + encodeURIComponent(rm().id)).done(function (pairing) {
+      if (pairing.server && pairing.pairingUrl === config.pairingUrl) showPaired(pairing.server)
+    })
+  }
+
+  $pair.on('click', function () {
+    $state.text('Pairing...')
+    $pair.prop('disabled', true)
+    $.ajax({
+      url: apiUrl + 'pair',
+      type: 'POST',
+      contentType: 'application/json',
+      data: JSON.stringify({ pairingUrl: cem().pairingUrl, pairingCode: $code.val(), rm: rm() })
+    }).done(function (result) {
+      $code.val('')
+      showPaired(result.server)
+    }).fail(function (xhr) {
+      $state.text('Pairing failed: ' + ((xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText))
+    }).always(function () {
+      $pair.prop('disabled', false)
+    })
+  })
+  $(cemSelect).on('change', refresh)
+  refresh()
+  return refresh
+}

@@ -23,7 +23,7 @@ Below, each node's internal type (`s2-resource`, `s2-rm`, ...) is used for ident
 | **s2-frbc-config** | Configuration for `s2-frbc`: FRBC system description (actuators, operation modes, storage) and leakage behaviour as JSON, pre-filled with a working example and validated as you edit |
 | **s2-pebc** | Power Envelope Based Control - accumulates power envelope schedules from PEBC instructions, dispatches the active bound as it becomes effective, caps outgoing PowerForecasts to the accumulated schedule, and (optionally) resolves which side of an asymmetric bound currently applies from your PowerMeasurement |
 | **s2-pebc-config** | Configuration for `s2-pebc`: default power constraints (grid connection preset or custom wattage) |
-| **s2-cem-config** | Configuration for CEM connection (WebSocket URL and credentials) |
+| **s2-cem-config** | Configuration for CEM connection: WebSocket URL and credentials, or the pairing URL of a CEM that uses S2 Connect |
 | **s2-cem-sim** | CEM simulator: a local WebSocket CEM that selects a control type and sends OMBC, FRBC and PEBC instructions on input, to test a resource manager flow without a real CEM. Outputs every S2 message it receives and sends |
 | **s2-websocket** | WebSocket transport for S2 communication with a CEM |
 | **s2-dbus** | Venus OS D-Bus transport for S2 - registers a `com.victronenergy.<deviceType>.virtual_s2_<nodeId>` D-Bus service for a CEM on the same GX device to call into directly, with the same message shapes `s2-websocket` uses. Also relays power measurement as real, readable D-Bus BusItem properties - see [Sending power measurements over D-Bus](#sending-power-measurements-over-d-bus) |
@@ -104,6 +104,16 @@ A copy-pasted `s2-rm` keeps using the original's `s2-rm-config`, so the editor m
 If two running nodes still end up with the same ID (e.g. a flow copy-pasted with a version before this check, or two `s2-rm` nodes sharing one `s2-rm-config`), the one that starts second refuses to start with a red `duplicate resource ID` status and an error naming the other node. Copy and paste the refused `s2-resource` (the copy gets a new ID) and delete the original, or give the `s2-rm` its own `s2-rm-config`, then deploy. A refused node is only retried when it is deployed again. The same applies to transports: only one `s2-websocket`, or `s2-resource` with a built-in transport, connects per resource ID. An `s2-dbus` doesn't know the resource ID, so one wired to a refused `s2-rm` still registers its D-Bus service, which never completes a handshake.
 
 Inside a subflow, every instance needs its own resource ID. Set the Resource ID (shown inside subflows for every transport) to `${NAME}` (or the older `$(NAME)`) and give each instance its own `NAME` subflow property; Node-RED substitutes it per instance. An instance without the variable refuses to start with a red `resource ID variable not set` status; one where it is blank refuses with `resource ID missing`, and one where it isn't a valid S2 ID with `invalid resource ID`.
+
+## Pairing with S2 Connect
+
+Some CEMs use [S2 Connect](https://docs.s2standard.org/s2-connect/1.0.0/discovery-pairing-authentication/) instead of a fixed WebSocket URL: the resource pairs with the CEM once, using a pairing code the CEM shows. Then the CEM gives a WebSocket URL and a one-time token for each session.
+
+1. In the **s2-cem-config**, set `Connection: S2 Connect` and the `Pairing URL` the CEM shows, such as `https://cem.local:8443/pairing/`.
+2. In the **s2-resource** (Connection tab) or **s2-websocket** using it, enter the pairing code from the CEM and click **Pair**. This works before a deploy. The resource ID must be a UUID.
+3. Deploy. The node connects, and shows `not paired` until the resource is paired.
+
+The pairing is kept in `.s2/` in the Node-RED user directory, so a restart needs no new pairing. For a CEM with a self-signed certificate, which a CEM in the local network has, the certificate's CA is pinned at pairing. Only the RM side is supported: the CEM shows the pairing code, and this node pairs. Discovery, unpairing and S2 Connect over MQTT are not supported yet.
 
 ## Sending PowerMeasurements
 

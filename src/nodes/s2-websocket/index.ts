@@ -1,6 +1,7 @@
 import { NodeRedApp, NodeConfig, NodeRedNode } from '../../types/node-red'
 import { S2CemConfigNode, S2RmConfigNode } from '../../types/config-nodes'
 import { S2WebSocketTransport } from '../../lib/transport/websocket'
+import { S2ConnectSessions } from '../../lib/s2-connect/node-red'
 import { publishToDebugSidebar, parseForDebugSidebar } from '../../lib/node-red-debug-sidebar'
 import { claimResourceId, releaseAllResourceIds, resourceIdProblem } from '../../lib/s2/resource-id-registry'
 
@@ -75,8 +76,11 @@ export = function (RED: NodeRedApp): void {
       return
     }
 
+    // With S2 Connect, the CEM gives the WebSocket URL and credentials for each session.
+    const s2Connect = cemConfig.connection === 's2connect' ? new S2ConnectSessions(RED, resourceId, cemConfig.pairingUrl) : undefined
+
     // Substitute {resourceId} in the URL template, or append the UUID if no placeholder is present
-    const url = cemConfig.url.includes('{resourceId}')
+    const url = s2Connect ? cemConfig.pairingUrl : cemConfig.url.includes('{resourceId}')
       ? cemConfig.url.replace('{resourceId}', resourceId)
       : (cemConfig.url.endsWith('/') ? cemConfig.url : cemConfig.url + '/') + resourceId
 
@@ -87,13 +91,15 @@ export = function (RED: NodeRedApp): void {
       : undefined
 
     const reconnectIntervalMs = (config.reconnectInterval || 5) * 1000
-    const transport = new S2WebSocketTransport({ url, reconnectInterval: reconnectIntervalMs, headers })
+    const transport = new S2WebSocketTransport(s2Connect
+      ? { url, reconnectInterval: reconnectIntervalMs, resolveConnection: s2Connect.resolveConnection }
+      : { url, reconnectInterval: reconnectIntervalMs, headers })
 
     // cemId used in all commands emitted to s2-rm (fixed; only one CEM per node)
     const CEM_ID = 'cem'
     let hasConnected = false
 
-    node.log(`[s2-websocket] connecting to ${url} (auth: ${headers ? 'Basic' : 'none'}, resourceId: ${resourceId || '(empty)'})`)
+    node.log(`[s2-websocket] connecting to ${url} (auth: ${s2Connect ? 'S2 Connect' : headers ? 'Basic' : 'none'}, resourceId: ${resourceId || '(empty)'})`)
     node.status({ fill: 'yellow', shape: 'ring', text: 'connecting...' })
 
     transport.on('open', () => {
@@ -101,7 +107,8 @@ export = function (RED: NodeRedApp): void {
       node.log(`[s2-websocket] connected to ${url}`)
       if (config.debug) publishToDebugSidebar(RED, node, `<- from CEM ${CEM_ID} (Connect)`, { cemId: CEM_ID })
       node.status({ fill: 'green', shape: 'ring', text: 'connected' })
-      node.send({ payload: { command: 'Connect', cemId: CEM_ID, keepAliveInterval: 0 } })
+      // S2 Connect agrees on the S2 version before the session opens, so it has no Handshake.
+      node.send({ payload: { command: 'Connect', cemId: CEM_ID, keepAliveInterval: 0, ...(s2Connect && { handshake: false }) } })
     })
 
     transport.on('activity', (lastContact: Date) => {
@@ -186,10 +193,15 @@ export = function (RED: NodeRedApp): void {
       }
     })
 
-    transport.connect()
+    if (s2Connect) {
+      s2Connect.connectWhenPaired(transport, (status) => node.status(status))
+    } else {
+      transport.connect()
+    }
 
     node.on('close', (done) => {
       releaseAllResourceIds(node.id)
+      s2Connect?.stop()
       transport.disconnect()
       node.status({})
       done()

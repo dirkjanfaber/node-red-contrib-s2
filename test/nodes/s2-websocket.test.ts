@@ -15,6 +15,16 @@ jest.mock('../../src/lib/transport/websocket', () => ({
   })
 }))
 
+const mockSessions = { resolveConnection: jest.fn(), connectWhenPaired: jest.fn(), stop: jest.fn() }
+let capturedSessionArgs: unknown[]
+
+jest.mock('../../src/lib/s2-connect/node-red', () => ({
+  S2ConnectSessions: jest.fn().mockImplementation((...args: unknown[]) => {
+    capturedSessionArgs = args
+    return mockSessions
+  })
+}))
+
 // --- Test helpers ---
 
 const DEFAULT_CEM_CONFIG = {
@@ -450,5 +460,32 @@ describe('s2-websocket - resource ID claim', () => {
     expect(() => first.handlers.close(jest.fn())).toThrow('socket gone')
 
     expect(claimResourceId('rid-ws-release', 'next-transport', 'transport')).toEqual({ claimed: true })
+  })
+})
+
+describe('s2-websocket - S2 Connect', () => {
+  const S2_CONNECT_CEM = { connection: 's2connect', pairingUrl: 'https://cem.local/pairing/', url: '', credentials: {} }
+
+  it('lets the pairing give each connection, and connects only once paired', () => {
+    setupNode({}, S2_CONNECT_CEM)
+
+    expect(capturedSessionArgs.slice(1)).toEqual([DEFAULT_RM_CONFIG.resourceId, 'https://cem.local/pairing/'])
+    expect(capturedTransportOptions).toEqual({ url: 'https://cem.local/pairing/', reconnectInterval: 5000, resolveConnection: mockSessions.resolveConnection })
+    expect(mockSessions.connectWhenPaired).toHaveBeenCalledWith(mockTransport, expect.any(Function))
+    expect(mockTransport.connect).not.toHaveBeenCalled()
+  })
+
+  it('tells s2-rm to start the session without a Handshake', () => {
+    const { node } = setupNode({}, S2_CONNECT_CEM)
+    mockTransport.emit('open')
+
+    expect(node.send).toHaveBeenCalledWith({ payload: { command: 'Connect', cemId: 'cem', keepAliveInterval: 0, handshake: false } })
+  })
+
+  it('stops waiting for a pairing on close', () => {
+    const { handlers } = setupNode({}, S2_CONNECT_CEM)
+    handlers.close(() => {})
+
+    expect(mockSessions.stop).toHaveBeenCalled()
   })
 })

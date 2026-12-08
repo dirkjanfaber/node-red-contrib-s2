@@ -1,0 +1,333 @@
+/**
+ * S2 Connect against a mock CEM: a real HTTPS and WSS server with a self-signed certificate,
+ * reached by IP address as a CEM in the LAN would be.
+ */
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import https from 'https'
+import { execFileSync } from 'child_process'
+import { AddressInfo } from 'net'
+import { createHmac, X509Certificate } from 'crypto'
+import { WebSocketServer } from 'ws'
+import { pair, initiateSession, NotPairedError, Pairing } from '../../src/lib/s2-connect/client'
+import { PairingStore } from '../../src/lib/s2-connect/store'
+import { registerPairingApi, S2ConnectSessions } from '../../src/lib/s2-connect/node-red'
+import { S2WebSocketTransport } from '../../src/lib/transport/websocket'
+
+jest.setTimeout(15000)
+
+const RM = { id: '1b4e28ba-2fa1-11d2-883f-0016d3cca427', brand: 'Victron', type: 'RM', modelName: 'Node-RED', role: 'RM' as const }
+const CEM_NODE = { id: '6fa459ea-ee8a-3ca4-894e-db77e160355e', brand: 'Mock', type: 'CEM', modelName: 'CEM', role: 'CEM' as const }
+
+let dir: string
+
+function makeCertificate (name: string): { key: string, cert: string } {
+  // A self-signed leaf that is no CA and names only localhost, as resflex-open-s2-hems-connector makes.
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', path.join(dir, `${name}.key`), '-out', path.join(dir, `${name}.pem`), '-days', '2', '-subj', '/CN=mock-cem',
+    '-addext', 'subjectAltName=DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE'], { stdio: 'ignore' })
+  return { key: fs.readFileSync(path.join(dir, `${name}.key`), 'utf8'), cert: fs.readFileSync(path.join(dir, `${name}.pem`), 'utf8') }
+}
+
+function makeSignedCertificate (): { key: string, cert: string, ca: string } {
+  // A leaf signed by a self-signed CA, as S2 Connect describes for a CEM in the LAN.
+  const file = (name: string): string => path.join(dir, name)
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', file('ca.key'), '-out', file('ca.pem'), '-days', '2', '-subj', '/CN=mock-cem-ca'], { stdio: 'ignore' })
+  execFileSync('openssl', ['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', file('leaf.key'), '-out', file('leaf.csr'), '-subj', '/CN=mock-cem'], { stdio: 'ignore' })
+  execFileSync('openssl', ['x509', '-req', '-in', file('leaf.csr'), '-CA', file('ca.pem'), '-CAkey', file('ca.key'),
+    '-CAcreateserial', '-out', file('leaf.pem'), '-days', '2'], { stdio: 'ignore' })
+  return { key: fs.readFileSync(file('leaf.key'), 'utf8'), cert: fs.readFileSync(file('leaf.pem'), 'utf8'), ca: fs.readFileSync(file('ca.pem'), 'utf8') }
+}
+
+let certificate: { key: string, cert: string }
+let otherCertificate: { key: string, cert: string }
+let signedCertificate: { key: string, cert: string, ca: string }
+
+beforeAll(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 's2-connect-'))
+  certificate = makeCertificate('cem')
+  otherCertificate = makeCertificate('other')
+  signedCertificate = makeSignedCertificate()
+})
+
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+interface MockCemOptions {
+  token?: string
+  /** requestPairing answer instead of the offer, e.g. the CEM has no valid pairing token. */
+  refusePairing?: { status: number, body: unknown }
+  /** Let the pairing attempt expire before requestConnectionDetails. */
+  expireAttempt?: boolean
+  certificate?: { key: string, cert: string }
+  deployment?: 'LAN' | 'WAN'
+}
+
+interface MockCem {
+  pairingUrl: string
+  calls: string[]
+  bodies: Record<string, unknown>
+  finalized: unknown[]
+  accessToken: string
+  websocketAuthorization: string[]
+  close: () => Promise<void>
+}
+
+function startCem ({ token = 'ABC123', refusePairing, expireAttempt, certificate: cert = certificate, deployment = 'LAN' }: MockCemOptions = {}): Promise<MockCem> {
+  const binding = deployment === 'LAN' ? Buffer.from(new X509Certificate(cert.cert).fingerprint256.replace(/:/g, ''), 'hex') : Buffer.from('127.0.0.1')
+  const respond = (challenge: string): string => createHmac('sha256', Buffer.from(challenge, 'base64'))
+    .update(Buffer.concat([Buffer.from(token), binding])).digest('base64')
+  const serverHmacChallenge = Buffer.alloc(32, 7).toString('base64')
+  const attemptId = 'a'.repeat(32)
+  let pendingToken = ''
+  let websocketToken = ''
+  let tokens = 0
+
+  const server = https.createServer(cert)
+  const wss = new WebSocketServer({ server, path: '/ws' })
+  const cem: MockCem = {
+    pairingUrl: '',
+    calls: [],
+    bodies: {},
+    finalized: [],
+    accessToken: '',
+    websocketAuthorization: [],
+    close: () => new Promise((resolve) => {
+      wss.clients.forEach((c) => c.terminate())
+      wss.close()
+      server.close(() => resolve())
+    })
+  }
+  wss.on('connection', (_ws, req) => cem.websocketAuthorization.push(req.headers.authorization || ''))
+
+  server.on('request', (req, res) => {
+    let raw = ''
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      cem.calls.push(req.url || '')
+      const body = raw ? JSON.parse(raw) : undefined
+      cem.bodies[req.url || ''] = body
+      const bearer = (req.headers.authorization || '').replace('Bearer ', '')
+      const send = (status: number, json?: unknown): void => {
+        res.writeHead(status, { 'Content-Type': 'application/json' })
+        res.end(json === undefined ? undefined : JSON.stringify(json))
+      }
+      switch (req.url) {
+        case '/pairing/':
+        case '/connection':
+          return send(200, ['v1'])
+        case '/pairing/v1/requestPairing':
+          if (refusePairing) return send(refusePairing.status, refusePairing.body)
+          return send(200, {
+            pairingAttemptId: attemptId,
+            serverNodeDescription: CEM_NODE,
+            serverEndpointDescription: { deployment },
+            selectedHmacHashingAlgorithm: 'SHA256',
+            clientHmacChallengeResponse: respond(body.clientHmacChallenge),
+            serverHmacChallenge
+          })
+        case '/pairing/v1/requestConnectionDetails':
+          if (expireAttempt || bearer !== attemptId) return send(401)
+          if (body.serverHmacChallengeResponse !== respond(serverHmacChallenge)) return send(403)
+          cem.accessToken = `access-${++tokens}`
+          return send(200, { initiateSessionUrl: `${cem.pairingUrl.replace('/pairing/', '/connection')}`, accessToken: cem.accessToken })
+        case '/pairing/v1/finalizePairing':
+          cem.finalized.push(body.success)
+          return send(204)
+        case '/connection/v1/initiateSession':
+          if (bearer !== cem.accessToken || body.serverNodeId !== CEM_NODE.id) return send(401)
+          pendingToken = `access-${++tokens}`
+          return send(200, { selectedCommunicationProtocol: 'WebSocket', selectedS2MessageVersion: '0.0.2-beta', accessToken: pendingToken })
+        case '/connection/v1/confirmAccessToken':
+          if (bearer !== pendingToken) return send(401)
+          cem.accessToken = pendingToken
+          websocketToken = `ws-${tokens}`
+          return send(200, { communicationProtocol: 'WebSocket', websocketUrl: cem.pairingUrl.replace('https', 'wss').replace('/pairing/', '/ws'), websocketToken })
+        default:
+          return send(404)
+      }
+    })
+  })
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      cem.pairingUrl = `https://127.0.0.1:${(server.address() as AddressInfo).port}/pairing/`
+      resolve(cem)
+    })
+  })
+}
+
+describe('pair', () => {
+  let cem: MockCem
+  afterEach(() => cem.close())
+
+  it('pairs with the pairing code, pins the self-signed certificate and finalizes', async () => {
+    cem = await startCem()
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    expect(pairing).toEqual({
+      pairingUrl: cem.pairingUrl,
+      server: CEM_NODE,
+      connectionUrl: cem.pairingUrl.replace('/pairing/', '/connection'),
+      accessTokens: ['access-1'],
+      ca: new X509Certificate(certificate.cert).toString()
+    })
+    expect(cem.finalized).toEqual([true])
+  })
+
+  it.each([
+    ['a wrong pairing code', {}, 'WRONG1', /Wrong pairing code/, [false]],
+    ['an expired pairing attempt', { expireAttempt: true }, 'ABC123', /pairing attempt expired/, [false]],
+    ['a WAN CEM with a self-signed certificate', { deployment: 'WAN' as const }, 'ABC123', /needs a certificate from a public CA/, [false]],
+    ['a CEM without a valid pairing token', { refusePairing: { status: 400, body: { errorMessage: 'NoValidPairingTokenOnPairingServer' } } }, 'ABC123', /refused to pair \(HTTP 400: NoValidPairingTokenOnPairingServer\)/, []],
+    ['a malformed pairing code', {}, 'AB C', /letters and digits/, []]
+  ])('fails on %s', async (_case, options: MockCemOptions, code, error, finalized) => {
+    cem = await startCem(options)
+    await expect(pair(cem.pairingUrl, code, RM)).rejects.toThrow(error)
+    expect(cem.finalized).toEqual(finalized)
+  })
+
+  it('sends the node ID alias of a pairing code with a dash', async () => {
+    cem = await startCem()
+    await pair(cem.pairingUrl, 'A0-ABC123', RM)
+    expect(cem.bodies['/pairing/v1/requestPairing']).toMatchObject({ nodeIdAlias: 'A0', clientNodeDescription: RM, supportedS2MessageVersions: ['0.0.2-beta'] })
+  })
+})
+
+describe('initiateSession', () => {
+  let cem: MockCem
+  afterEach(() => cem.close())
+
+  it('replaces the access token, saving the new one before it confirms it', async () => {
+    cem = await startCem()
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    const saved: string[][] = []
+    const details = await initiateSession(pairing, RM.id, ['WebSocket'], (p) => saved.push(p.accessTokens))
+    expect(saved).toEqual([['access-2', 'access-1'], ['access-2']])
+    expect(details).toEqual({ communicationProtocol: 'WebSocket', websocketUrl: expect.stringMatching(/^wss:/), websocketToken: 'ws-2' })
+  })
+
+  it('tries the older access token when the CEM never activated the newer one', async () => {
+    cem = await startCem()
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    const saved: string[][] = []
+    await initiateSession({ ...pairing, accessTokens: ['never-confirmed', ...pairing.accessTokens] }, RM.id, ['WebSocket'], (p) => saved.push(p.accessTokens))
+    expect(saved[1]).toEqual(['access-2'])
+  })
+
+  it('keeps only the token the CEM accepted and the new one while confirming', async () => {
+    cem = await startCem()
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    const saved: string[][] = []
+    await initiateSession({ ...pairing, accessTokens: ['old-1', 'old-2', ...pairing.accessTokens] }, RM.id, ['WebSocket'], (p) => saved.push(p.accessTokens))
+    expect(saved[0]).toEqual(['access-2', 'access-1'])
+  })
+
+  it('reports NotPairedError when the CEM accepts no access token', async () => {
+    cem = await startCem()
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    await expect(initiateSession({ ...pairing, accessTokens: ['unknown'] }, RM.id, ['WebSocket'], () => {})).rejects.toBeInstanceOf(NotPairedError)
+  })
+
+  it('pins the CA of a CEM that sends it with its certificate', async () => {
+    cem = await startCem({ certificate: { key: signedCertificate.key, cert: signedCertificate.cert + signedCertificate.ca } })
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    expect(pairing.ca).toBe(new X509Certificate(signedCertificate.ca).toString())
+    await expect(initiateSession(pairing, RM.id, ['WebSocket'], () => {})).resolves.toMatchObject({ websocketToken: 'ws-2' })
+  })
+
+  it('refuses to pair a CEM that leaves out the CA of its certificate', async () => {
+    cem = await startCem({ certificate: { key: signedCertificate.key, cert: signedCertificate.cert } })
+    await expect(pair(cem.pairingUrl, 'ABC123', RM)).rejects.toThrow(/did not send the CA/)
+    expect(cem.finalized).toEqual([false])
+  })
+
+  it('refuses a CEM whose certificate is not the pinned one', async () => {
+    cem = await startCem({ certificate: otherCertificate })
+    const pairing: Pairing = {
+      pairingUrl: cem.pairingUrl,
+      server: CEM_NODE,
+      connectionUrl: cem.pairingUrl.replace('/pairing/', '/connection'),
+      accessTokens: ['access-1'],
+      ca: certificate.cert
+    }
+    await expect(initiateSession(pairing, RM.id, ['WebSocket'], () => {})).rejects.toThrow(/self[- ]signed/)
+    expect(cem.calls).toEqual([])
+  })
+})
+
+describe('pairing from the editor, then a WebSocket session', () => {
+  let cem: MockCem
+  afterEach(() => cem.close())
+
+  function stubRED () {
+    const routes: Record<string, (req: unknown, res: unknown) => void> = {}
+    return {
+      routes,
+      settings: { userDir: dir },
+      httpAdmin: {
+        get: (route: string, _auth: unknown, handler: (req: unknown, res: unknown) => void) => { routes[`GET ${route}`] = handler },
+        post: (route: string, _auth: unknown, handler: (req: unknown, res: unknown) => void) => { routes[`POST ${route}`] = handler }
+      },
+      auth: { needsPermission: () => () => {} }
+    }
+  }
+
+  function call (handler: (req: unknown, res: unknown) => void, req: unknown): Promise<{ status: number, body: Record<string, unknown> }> {
+    return new Promise((resolve) => {
+      let status = 200
+      const res = {
+        status: (code: number) => { status = code; return res },
+        json: (body: Record<string, unknown>) => resolve({ status, body })
+      }
+      handler(req, res)
+    })
+  }
+
+  it('pairs, survives a new store, and opens the WebSocket with the one-time token over the pinned certificate', async () => {
+    cem = await startCem()
+    const RED = stubRED()
+    registerPairingApi(RED as never)
+
+    const sessions = new S2ConnectSessions(RED as never, RM.id, cem.pairingUrl)
+    const transport = new S2WebSocketTransport({ url: cem.pairingUrl, resolveConnection: sessions.resolveConnection })
+    const statuses: string[] = []
+    sessions.connectWhenPaired(transport, (status) => statuses.push(status.text || ''))
+    expect(statuses).toEqual(['not paired'])
+
+    const opened = new Promise<void>((resolve) => transport.once('open', resolve))
+    const paired = await call(RED.routes['POST /s2/s2-connect/pair'], { body: { pairingUrl: cem.pairingUrl, pairingCode: 'ABC123', rm: { id: RM.id, brand: 'Victron' } } })
+    expect(paired).toEqual({ status: 200, body: { pairingUrl: cem.pairingUrl, server: CEM_NODE } })
+    await opened
+    expect(statuses).toEqual(['not paired', 'pairing...', 'paired, connecting...'])
+    expect(cem.websocketAuthorization).toEqual(['Bearer ws-2'])
+
+    transport.disconnect()
+    sessions.stop()
+    expect(new PairingStore(path.join(dir, '.s2')).load(RM.id)?.accessTokens).toEqual(['access-2'])
+    const shown = await call(RED.routes['GET /s2/s2-connect/pairing/:resourceId'], { params: { resourceId: RM.id } })
+    expect(shown.body).toEqual({ pairingUrl: cem.pairingUrl, server: CEM_NODE })
+  })
+
+  it('forgets a pairing the CEM no longer accepts', async () => {
+    cem = await startCem()
+    const RED = stubRED()
+    const store = new PairingStore(path.join(dir, '.s2'))
+    const resourceId = '0e8a1a8e-6a3c-4b6f-9c55-7d2a0f3b9e11'
+    store.save(resourceId, { ...(await pair(cem.pairingUrl, 'ABC123', RM)), accessTokens: ['unknown'] })
+    const sessions = new S2ConnectSessions(RED as never, resourceId, cem.pairingUrl)
+
+    await expect(sessions.resolveConnection()).rejects.toBeInstanceOf(NotPairedError)
+    expect(store.load(resourceId)).toBeUndefined()
+  })
+
+  it('refuses to pair a resource ID that is no UUID', async () => {
+    cem = await startCem()
+    const RED = stubRED()
+    registerPairingApi(RED as never)
+    const result = await call(RED.routes['POST /s2/s2-connect/pair'], { body: { pairingUrl: cem.pairingUrl, pairingCode: 'ABC123', rm: { id: '../evil' } } })
+    expect(result).toEqual({ status: 400, body: { error: expect.stringMatching(/UUID/) } })
+    expect(cem.calls).toEqual([])
+  })
+})
