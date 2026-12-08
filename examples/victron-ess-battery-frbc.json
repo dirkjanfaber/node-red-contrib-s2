@@ -1,0 +1,440 @@
+[
+    {
+        "id": "e5a1b2c3d4f60001",
+        "type": "tab",
+        "label": "S2 - Victron ESS battery (FRBC)",
+        "disabled": false,
+        "info": "A Victron ESS battery as an FRBC resource, tested against the s2-cem-sim CEM simulator. The state of charge is the fill level; the CEM's Charge, Idle and Discharge instructions set the inverter/charger's AC power setpoint.\n\n**Prerequisites**\n- A GX device (or the Venus OS container) with a VE.Bus Multi or Quattro, single-phase, with the ESS assistant.\n- ESS mode set to **External control** (Settings > ESS > Mode, or `/Settings/CGwacs/Hub4Mode` = 3). This disables Victron's own ESS control and BatteryLife: the flow is in charge. See [ESS mode 2 and 3](https://www.victronenergy.com/live/ess:ess_mode_2_and_3), sections 3.3 and 6.\n- In both **ESS control** nodes, select your inverter/charger. The flow ships with `com.victronenergy.vebus/276`, which may not be yours.\n\n**How it works**\n- The setpoint is the power at the Multi's AC input: positive takes power from the grid, negative feeds it in (ESS mode 2 and 3, section 3.3). It is not the battery power: loads on AC-out and PV also charge or discharge the battery.\n- In External control the setpoint must be written at least once every 60 seconds, or the Multi goes to passthru (ESS mode 2 and 3, section 6). The flow writes it every 30 seconds.\n- Feed-in is disabled while charging or idle and enabled while discharging, as in the examples of section 6.\n- On deploy, and when the CEM disconnects or deselects FRBC, the setpoint goes to 0 W and feed-in is disabled.\n- Each instruction is confirmed once its setpoint is written.\n\n**Adapt**\nThe system description is a 10 kWh battery with 3000 W charge and discharge, the same as s2-resource's Battery preset would give. Change the power ranges and fill rates (% per second = W / capacity in Wh / 36) in the s2-frbc-config to match your system. The power ranges are on L1, as for a single-phase system. For a three-phase system, give each operation mode power ranges for L1, L2 and L3, and set PHASES to 3 in the function node: it writes each phase's power to that phase's setpoint.\n\nDeploy, and click an inject node to send an instruction from the simulated CEM.",
+        "env": []
+    },
+    {
+        "id": "e5a1b2c3d4f60002",
+        "type": "comment",
+        "z": "e5a1b2c3d4f60001",
+        "name": "Needs ESS mode External control - see this tab's description",
+        "info": "",
+        "x": 270,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f60003",
+        "type": "comment",
+        "z": "e5a1b2c3d4f60001",
+        "name": "CEM: listens on ws://127.0.0.1:8768/, selects FRBC",
+        "info": "",
+        "x": 240,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f60004",
+        "type": "inject",
+        "z": "e5a1b2c3d4f60001",
+        "name": "Charge 3000 W",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"actuatorId\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"operationModeId\": \"81f91e38-365a-46ae-8327-d58768157677\", \"operationModeFactor\": 1}",
+        "payloadType": "json",
+        "x": 140,
+        "y": 160,
+        "wires": [
+            [
+                "e5a1b2c3d4f60007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f60005",
+        "type": "inject",
+        "z": "e5a1b2c3d4f60001",
+        "name": "Idle",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"actuatorId\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"operationModeId\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"operationModeFactor\": 0}",
+        "payloadType": "json",
+        "x": 110,
+        "y": 200,
+        "wires": [
+            [
+                "e5a1b2c3d4f60007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f60006",
+        "type": "inject",
+        "z": "e5a1b2c3d4f60001",
+        "name": "Discharge 3000 W",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"actuatorId\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"operationModeId\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"operationModeFactor\": 0}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 240,
+        "wires": [
+            [
+                "e5a1b2c3d4f60007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f60007",
+        "type": "s2-cem-sim",
+        "z": "e5a1b2c3d4f60001",
+        "name": "",
+        "port": 8768,
+        "controlType": "FILL_RATE_BASED_CONTROL",
+        "x": 380,
+        "y": 200,
+        "wires": [
+            [
+                "e5a1b2c3d4f60008"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f60008",
+        "type": "debug",
+        "z": "e5a1b2c3d4f60001",
+        "name": "S2 messages",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 580,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f60009",
+        "type": "comment",
+        "z": "e5a1b2c3d4f60001",
+        "name": "Resource: the ESS battery, FRBC over WebSocket",
+        "info": "",
+        "x": 230,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f6000a",
+        "type": "s2-websocket",
+        "z": "e5a1b2c3d4f60001",
+        "name": "",
+        "cem": "e5a1b2c3d4f60020",
+        "rmConfig": "e5a1b2c3d4f60021",
+        "reconnectInterval": 5,
+        "debug": false,
+        "x": 130,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f6000b"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f6000b",
+        "type": "s2-rm",
+        "z": "e5a1b2c3d4f60001",
+        "name": "RM - ESS battery",
+        "rmConfig": "e5a1b2c3d4f60021",
+        "cem": "",
+        "x": 320,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f6000a"
+            ],
+            [
+                "e5a1b2c3d4f6000c"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f6000c",
+        "type": "s2-frbc",
+        "z": "e5a1b2c3d4f60001",
+        "name": "",
+        "frbcConfig": "e5a1b2c3d4f60022",
+        "x": 490,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f6000f"
+            ],
+            [
+                "e5a1b2c3d4f6000b"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f6000d",
+        "type": "victron-input-system",
+        "z": "e5a1b2c3d4f60001",
+        "service": "com.victronenergy.system",
+        "path": "/Dc/Battery/Soc",
+        "serviceObj": {
+            "service": "com.victronenergy.system",
+            "name": "Venus system",
+            "communityTag": "system"
+        },
+        "pathObj": {
+            "path": "/Dc/Battery/Soc",
+            "type": "float",
+            "name": "Battery State of Charge (%)"
+        },
+        "name": "Battery SOC",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 150,
+        "y": 440,
+        "wires": [
+            [
+                "e5a1b2c3d4f6000e"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f6000e",
+        "type": "function",
+        "z": "e5a1b2c3d4f60001",
+        "name": "Fill level",
+        "func": "// The battery's state of charge is the storage's fill level\nif (typeof msg.payload !== 'number') return null\nreturn { topic: 'StorageStatus', payload: { fillLevel: msg.payload } }\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 440,
+        "wires": [
+            [
+                "e5a1b2c3d4f6000c"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f60010",
+        "type": "inject",
+        "z": "e5a1b2c3d4f60001",
+        "name": "every 30 s",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "keepalive",
+        "payload": "",
+        "payloadType": "date",
+        "x": 480,
+        "y": 500,
+        "wires": [
+            [
+                "e5a1b2c3d4f6000f"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f6000f",
+        "type": "function",
+        "z": "e5a1b2c3d4f60001",
+        "name": "AC power setpoint",
+        "func": "// FRBC instructions to the Multi's AC power setpoint, in ESS mode 3 (External control).\n// Positive takes power from the grid (charges), negative feeds it in: see the tab's description.\nconst PHASES = 1 // 3 for a three-phase system, with power ranges for L1, L2 and L3\n\n// Each phase's power to that phase's setpoint\nfunction setpoints (perPhase) {\n    context.set('perPhase', perPhase)\n    return perPhase.slice(0, PHASES).map((power, i) => ({ path: `/Hub4/L${i + 1}/AcPowerSetpoint`, payload: Math.round(power) }))\n}\n\nfunction disableFeedIn (perPhase) {\n    const total = perPhase.reduce((sum, power) => sum + power, 0)\n    const value = total < 0 ? 0 : 1\n    if (context.get('disableFeedIn') === value) return null\n    context.set('disableFeedIn', value)\n    return { payload: value }\n}\n\nswitch (msg.topic) {\n    case 'ActuatorInstruction': {\n        // Per phase, [L1, L2, L3], from power ranges per phase as in this system description\n        const perPhase = msg.payload.values\n        if (!Array.isArray(perPhase)) {\n            node.error('Expected values per phase: give the power ranges as ELECTRIC.POWER.L1 (and L2, L3)', msg)\n            return null\n        }\n        node.status({ text: `${msg.payload.operationModeLabel} ${perPhase.slice(0, PHASES).join(' / ')} W` })\n        // Confirmed once the setpoint is written\n        const confirmation = { topic: 'ActuatorConfirmation', payload: msg.payload, cemId: msg.cemId }\n        return [setpoints(perPhase), disableFeedIn(perPhase), confirmation]\n    }\n    case 'Deselected':\n    case 'Revoked':\n        node.status({ text: `${msg.topic}: 0 W` })\n        return [setpoints([0, 0, 0]), disableFeedIn([0, 0, 0]), null]\n    case 'keepalive': {\n        // External control needs the setpoint at least once every 60 s\n        const perPhase = context.get('perPhase')\n        if (!perPhase) return null\n        return [setpoints(perPhase), disableFeedIn(perPhase), null]\n    }\n}\nreturn null\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// On deploy, 0 W and feed-in disabled until the CEM instructs otherwise: the keep-alive writes both\ncontext.set('perPhase', [0, 0, 0])\ncontext.set('disableFeedIn', undefined)\n",
+        "finalize": "",
+        "libs": [],
+        "x": 710,
+        "y": 420,
+        "wires": [
+            [
+                "e5a1b2c3d4f60011"
+            ],
+            [
+                "e5a1b2c3d4f60012"
+            ],
+            [
+                "e5a1b2c3d4f6000c"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f60011",
+        "type": "victron-output-ess",
+        "z": "e5a1b2c3d4f60001",
+        "service": "com.victronenergy.vebus/276",
+        "path": "/Hub4/L1/AcPowerSetpoint",
+        "serviceObj": {
+            "service": "com.victronenergy.vebus/276",
+            "name": "MultiPlus",
+            "communityTag": "ess"
+        },
+        "pathObj": {
+            "path": "/Hub4/L1/AcPowerSetpoint",
+            "type": "integer",
+            "name": "AC Power L1 setpoint (W)",
+            "mode": "both"
+        },
+        "name": "AC power setpoint L1",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 0,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 960,
+        "y": 400,
+        "initial": "",
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f60012",
+        "type": "victron-output-ess",
+        "z": "e5a1b2c3d4f60001",
+        "service": "com.victronenergy.vebus/276",
+        "path": "/Hub4/DisableFeedIn",
+        "serviceObj": {
+            "service": "com.victronenergy.vebus/276",
+            "name": "MultiPlus",
+            "communityTag": "ess"
+        },
+        "pathObj": {
+            "path": "/Hub4/DisableFeedIn",
+            "type": "enum",
+            "name": "Disable feed-in",
+            "enum": {
+                "0": "No",
+                "1": "Yes"
+            },
+            "mode": "both"
+        },
+        "name": "Disable feed-in",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 0,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 960,
+        "y": 440,
+        "initial": "",
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f60020",
+        "type": "s2-cem-config",
+        "name": "CEM simulator :8768",
+        "url": "ws://127.0.0.1:8768/",
+        "apiPrefix": ""
+    },
+    {
+        "id": "e5a1b2c3d4f60021",
+        "type": "s2-rm-config",
+        "name": "S2 RM ESS battery",
+        "resourceId": "231691cd-bd2d-4d08-889d-7aeac862288d",
+        "rmName": "RM: ESS battery",
+        "roles": "ENERGY_STORAGE",
+        "controlTypes": "FILL_RATE_BASED_CONTROL",
+        "serialNumber": "",
+        "manufacturer": "Victron Energy",
+        "model": "ESS (Node-RED)",
+        "firmwareVersion": "1.0.0",
+        "providesPowerMeasurement": "",
+        "providesForecast": false,
+        "instructionPollIntervalMs": 2000,
+        "skipInstructionStatus": false
+    },
+    {
+        "id": "e5a1b2c3d4f60022",
+        "type": "s2-frbc-config",
+        "name": "ESS battery 10 kWh",
+        "systemDescription": "{\"actuators\": [{\"id\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"diagnostic_label\": \"Battery\", \"supported_commodities\": [\"ELECTRICITY\"], \"operation_modes\": [{\"id\": \"81f91e38-365a-46ae-8327-d58768157677\", \"diagnostic_label\": \"Charge\", \"abnormal_condition_only\": false, \"elements\": [{\"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}, \"fill_rate\": {\"start_of_range\": 0, \"end_of_range\": 0.00833333}, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.L1\", \"start_of_range\": 0, \"end_of_range\": 3000}]}]}, {\"id\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"diagnostic_label\": \"Idle\", \"abnormal_condition_only\": false, \"elements\": [{\"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}, \"fill_rate\": {\"start_of_range\": 0, \"end_of_range\": 0}, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.L1\", \"start_of_range\": 0, \"end_of_range\": 0}]}]}, {\"id\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"diagnostic_label\": \"Discharge\", \"abnormal_condition_only\": false, \"elements\": [{\"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}, \"fill_rate\": {\"start_of_range\": -0.00833333, \"end_of_range\": 0}, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.L1\", \"start_of_range\": -3000, \"end_of_range\": 0}]}]}], \"transitions\": [{\"id\": \"81f91e38-365a-46ae-8327-8d47b41fe2da\", \"from\": \"81f91e38-365a-46ae-8327-d58768157677\", \"to\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"81f91e38-365a-46ae-8327-dca4a1a505cb\", \"from\": \"81f91e38-365a-46ae-8327-d58768157677\", \"to\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"93939221-8027-434f-a743-d58768157677\", \"from\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"to\": \"81f91e38-365a-46ae-8327-d58768157677\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"93939221-8027-434f-a743-dca4a1a505cb\", \"from\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"to\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"a411bf2a-e1d1-4c5a-852f-d58768157677\", \"from\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"to\": \"81f91e38-365a-46ae-8327-d58768157677\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"a411bf2a-e1d1-4c5a-852f-8d47b41fe2da\", \"from\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"to\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}], \"timers\": []}], \"storage\": {\"diagnostic_label\": \"Battery\", \"fill_level_label\": \"%\", \"provides_leakage_behaviour\": false, \"provides_fill_level_target_profile\": false, \"provides_usage_forecast\": false, \"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}}}",
+        "leakageBehaviour": ""
+    }
+]

@@ -1,0 +1,486 @@
+[
+    {
+        "id": "e5a1b2c3d4f70001",
+        "type": "tab",
+        "label": "S2 - Victron EV charger (OMBC)",
+        "disabled": false,
+        "info": "An EV charger (Victron EV Charging Station) as an OMBC resource, tested against the s2-cem-sim CEM simulator. The CEM switches charging on and off and sets the charge current.\n\n**Prerequisites**\n- A GX device (or the Venus OS container) with a Victron EV Charging Station, single-phase.\n- The charger in **Manual** mode: node-red-contrib-victron lists `/StartStop` and `/SetCurrent` as manual-mode settings.\n- In the five EV charger nodes, select your charger. The flow ships with `com.victronenergy.evcharger/40`, which may not be yours.\n\n**How it works**\n- Operation modes: **Off**, and **Charging** from 6 A to 16 A. The instruction's factor sets the current: 0 is 6 A, 1 is 16 A. The power ranges, 1380 W to 3680 W, are these currents at a nominal 230 V.\n- The flow confirms a mode only once the charger reports it: the confirmation comes from reading back `/StartStop` and `/SetCurrent`, also right after deploy.\n- The functions know the modes by their order in the system description: 0 is Off, 1 is Charging. Their labels can be changed.\n- When the CEM disconnects or Node-RED stops, the flow leaves the charger as it is, charging at the last current: s2-resource passes no disconnect on for OMBC. Stop it from the GX if the CEM stays away.\n- The power measurement is the charger's `/Ac/Power`, sent on L1 with each reading.\n\n**Adapt**\nChange MIN_A and MAX_A in the tab's environment variables, and the Charging power range in the s2-resource, to your charger and connection.\n\nDeploy, and click an inject node to send an instruction from the simulated CEM.",
+        "env": [
+            {
+                "name": "MIN_A",
+                "value": "6",
+                "type": "num"
+            },
+            {
+                "name": "MAX_A",
+                "value": "16",
+                "type": "num"
+            }
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70002",
+        "type": "comment",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Needs the EV charger in Manual mode - see this tab's description",
+        "info": "",
+        "x": 270,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f70003",
+        "type": "comment",
+        "z": "e5a1b2c3d4f70001",
+        "name": "CEM: listens on ws://127.0.0.1:8769/, selects OMBC",
+        "info": "",
+        "x": 240,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f70004",
+        "type": "inject",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Charge 16 A",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"operationModeId\": \"df4b33dc-71a2-45ba-8eb0-d2f7941af7cf\", \"operationModeFactor\": 1}",
+        "payloadType": "json",
+        "x": 130,
+        "y": 160,
+        "wires": [
+            [
+                "e5a1b2c3d4f70007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70005",
+        "type": "inject",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Charge 6 A",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"operationModeId\": \"df4b33dc-71a2-45ba-8eb0-d2f7941af7cf\", \"operationModeFactor\": 0}",
+        "payloadType": "json",
+        "x": 130,
+        "y": 200,
+        "wires": [
+            [
+                "e5a1b2c3d4f70007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70006",
+        "type": "inject",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Off",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"operationModeId\": \"97363abe-fee0-45e0-9a74-36b9f9b9969d\"}",
+        "payloadType": "json",
+        "x": 110,
+        "y": 240,
+        "wires": [
+            [
+                "e5a1b2c3d4f70007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70007",
+        "type": "s2-cem-sim",
+        "z": "e5a1b2c3d4f70001",
+        "name": "",
+        "port": 8769,
+        "controlType": "OPERATION_MODE_BASED_CONTROL",
+        "x": 380,
+        "y": 200,
+        "wires": [
+            [
+                "e5a1b2c3d4f70008"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70008",
+        "type": "debug",
+        "z": "e5a1b2c3d4f70001",
+        "name": "S2 messages",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 580,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f70009",
+        "type": "comment",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Resource: the EV charger, OMBC over WebSocket",
+        "info": "",
+        "x": 230,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f7000a",
+        "type": "s2-resource",
+        "version": "0.9.7",
+        "z": "e5a1b2c3d4f70001",
+        "name": "EV charger",
+        "rmName": "RM: EV charger",
+        "resourceId": "b06a5442-2af6-4f54-a469-307688013357",
+        "roles": "ENERGY_CONSUMER",
+        "controlTypes": "NOT_CONTROLABLE,OPERATION_MODE_BASED_CONTROL",
+        "providesPowerMeasurement": "L1_L2_L3",
+        "providesForecast": false,
+        "manufacturer": "Victron Energy",
+        "model": "EVCS (Node-RED)",
+        "serialNumber": "",
+        "firmwareVersion": "1.0.0",
+        "instructionPollIntervalMs": 2000,
+        "skipInstructionStatus": false,
+        "transport": "websocket",
+        "cem": "e5a1b2c3d4f70020",
+        "reconnectInterval": 5,
+        "debug": false,
+        "controlType": "ombc",
+        "systemDescription": "{\"operationModes\": [{\"id\": \"97363abe-fee0-45e0-9a74-36b9f9b9969d\", \"diagnostic_label\": \"Off\", \"abnormal_condition_only\": false, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.L1\", \"start_of_range\": 0, \"end_of_range\": 0}]}, {\"id\": \"df4b33dc-71a2-45ba-8eb0-d2f7941af7cf\", \"diagnostic_label\": \"Charging\", \"abnormal_condition_only\": false, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.L1\", \"start_of_range\": 1380, \"end_of_range\": 3680}]}], \"transitions\": [{\"id\": \"cb184a49-fd40-4230-b4f9-133476e0878e\", \"from\": \"97363abe-fee0-45e0-9a74-36b9f9b9969d\", \"to\": \"df4b33dc-71a2-45ba-8eb0-d2f7941af7cf\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"9df5ec2c-dd1f-4aa5-a4b7-b5a3dfeef51d\", \"from\": \"df4b33dc-71a2-45ba-8eb0-d2f7941af7cf\", \"to\": \"97363abe-fee0-45e0-9a74-36b9f9b9969d\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}], \"timers\": []}",
+        "outputs": 1,
+        "autoConfirmInstructions": false,
+        "defaultOperationModeId": "",
+        "x": 200,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f7000b"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f7000b",
+        "type": "function",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Charger control",
+        "func": "// OMBC instructions to the EV charger, in manual mode. Mode 0 is Off, mode 1 Charging.\n// Factor 0 is MIN_A, 1 is MAX_A: set them in the tab's environment variables.\nconst MIN_A = env.get('MIN_A')\nconst MAX_A = env.get('MAX_A')\n\nif (msg.topic !== 'ModeInstruction') return null\nif (msg.payload.index === 0) return [null, { payload: 0 }]\n// The current first, so the charger starts at the instructed current\nconst current = Math.round(MIN_A + msg.payload.factor * (MAX_A - MIN_A))\nreturn [{ payload: current }, { payload: 1 }]\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f7000d"
+            ],
+            [
+                "e5a1b2c3d4f7000c"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f7000c",
+        "type": "victron-output-evcharger",
+        "z": "e5a1b2c3d4f70001",
+        "service": "com.victronenergy.evcharger/40",
+        "path": "/StartStop",
+        "serviceObj": {
+            "service": "com.victronenergy.evcharger/40",
+            "name": "EV Charging Station",
+            "communityTag": "evcharger"
+        },
+        "pathObj": {
+            "path": "/StartStop",
+            "type": "enum",
+            "name": "Start/stop charging (manual mode)",
+            "enum": {
+                "0": "Stop",
+                "1": "Start"
+            },
+            "mode": "both"
+        },
+        "name": "Start/stop",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 0,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 640,
+        "y": 380,
+        "initial": "",
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f7000d",
+        "type": "victron-output-evcharger",
+        "z": "e5a1b2c3d4f70001",
+        "service": "com.victronenergy.evcharger/40",
+        "path": "/SetCurrent",
+        "serviceObj": {
+            "service": "com.victronenergy.evcharger/40",
+            "name": "EV Charging Station",
+            "communityTag": "evcharger"
+        },
+        "pathObj": {
+            "path": "/SetCurrent",
+            "type": "float",
+            "name": "Set charge current (manual mode) (A)",
+            "mode": "both"
+        },
+        "name": "Charge current",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 0,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 650,
+        "y": 340,
+        "initial": "",
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f7000e",
+        "type": "victron-input-evcharger",
+        "z": "e5a1b2c3d4f70001",
+        "service": "com.victronenergy.evcharger/40",
+        "path": "/StartStop",
+        "serviceObj": {
+            "service": "com.victronenergy.evcharger/40",
+            "name": "EV Charging Station",
+            "communityTag": "evcharger"
+        },
+        "pathObj": {
+            "path": "/StartStop",
+            "type": "enum",
+            "name": "Start/stop charging (manual mode)",
+            "enum": {
+                "0": "Stop",
+                "1": "Start"
+            },
+            "mode": "both"
+        },
+        "name": "StartStop",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 130,
+        "y": 440,
+        "wires": [
+            [
+                "e5a1b2c3d4f70010"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f7000f",
+        "type": "victron-input-evcharger",
+        "z": "e5a1b2c3d4f70001",
+        "service": "com.victronenergy.evcharger/40",
+        "path": "/SetCurrent",
+        "serviceObj": {
+            "service": "com.victronenergy.evcharger/40",
+            "name": "EV Charging Station",
+            "communityTag": "evcharger"
+        },
+        "pathObj": {
+            "path": "/SetCurrent",
+            "type": "float",
+            "name": "Set charge current (manual mode) (A)",
+            "mode": "both"
+        },
+        "name": "SetCurrent",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 130,
+        "y": 480,
+        "wires": [
+            [
+                "e5a1b2c3d4f70010"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70010",
+        "type": "function",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Confirm from charger",
+        "func": "// Confirms the mode the charger is in, from its /StartStop and /SetCurrent.\n// Mode 0 is Off, mode 1 Charging. MIN_A and MAX_A are the tab's environment variables.\nconst MIN_A = env.get('MIN_A')\nconst MAX_A = env.get('MAX_A')\n\nif (typeof msg.payload !== 'number') return null\ncontext.set(msg.topic, msg.payload)\nconst startStop = context.get('StartStop')\nconst current = context.get('SetCurrent')\nlet mode\nif (startStop === 0) mode = { index: 0 }\nelse if (startStop === 1 && current !== undefined) mode = { index: 1, factor: Math.min(1, Math.max(0, (current - MIN_A) / (MAX_A - MIN_A))) }\nelse return null\n// Only a change: a new current is read back before /StartStop, and would confirm Off again\nconst confirmed = JSON.stringify(mode)\nif (context.get('confirmed') === confirmed) return null\ncontext.set('confirmed', confirmed)\nreturn { topic: 'ModeConfirmation', payload: mode }\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 460,
+        "wires": [
+            [
+                "e5a1b2c3d4f7000a"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70011",
+        "type": "victron-input-evcharger",
+        "z": "e5a1b2c3d4f70001",
+        "service": "com.victronenergy.evcharger/40",
+        "path": "/Ac/Power",
+        "serviceObj": {
+            "service": "com.victronenergy.evcharger/40",
+            "name": "EV Charging Station",
+            "communityTag": "evcharger"
+        },
+        "pathObj": {
+            "path": "/Ac/Power",
+            "type": "float",
+            "name": "Total power (W)"
+        },
+        "name": "Charger power",
+        "onlyChanges": false,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 140,
+        "y": 540,
+        "wires": [
+            [
+                "e5a1b2c3d4f70012"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70012",
+        "type": "function",
+        "z": "e5a1b2c3d4f70001",
+        "name": "Power measurement",
+        "func": "// The charger's power, on L1\nif (typeof msg.payload !== 'number') return null\nreturn { topic: 'PowerMeasurement', payload: { values: [msg.payload, 0, 0] } }\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 540,
+        "wires": [
+            [
+                "e5a1b2c3d4f7000a"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f70020",
+        "type": "s2-cem-config",
+        "name": "CEM simulator :8769",
+        "url": "ws://127.0.0.1:8769/",
+        "apiPrefix": ""
+    }
+]
