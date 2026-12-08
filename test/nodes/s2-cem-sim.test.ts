@@ -87,6 +87,17 @@ describe('s2-cem-sim node', () => {
     await close()
   })
 
+  it.each([
+    ['left out', undefined, false],
+    ['empty', '', false],
+    ['0', '0', true],
+    ['not a number', 'fast', true]
+  ])('replays in real time when Speed is %s, and warns for a value it cannot use', async (_case, speed, warns) => {
+    const { node, close } = setupNode({ port: 0, speed })
+    expect((node.warn as jest.Mock).mock.calls).toEqual(warns ? [[`Speed ${speed} is not a number above 0: replaying in real time`]] : [])
+    await close()
+  })
+
   it('shows a red status when its port is in use', async () => {
     const other = new S2CemSimulator({ port: 0 })
     const port = await other.start()

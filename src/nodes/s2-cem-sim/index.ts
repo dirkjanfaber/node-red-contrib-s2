@@ -4,6 +4,7 @@ import { S2CemSimulator } from '../../lib/s2/cem-simulator'
 interface S2CemSimConfig extends NodeConfig {
   port: number
   controlType: string
+  speed: number
 }
 
 /**
@@ -15,6 +16,7 @@ interface S2CemSimConfig extends NodeConfig {
  * Input ({ topic, payload, resourceId? }):
  *   SelectControlType  { controlType }
  *   Instruction        { executionTime?, abnormalCondition?, ...fields of the selected control type }
+ *   PriceProfile       { prices: [{ start, price }] }
  *
  * Output - every S2 message the simulator receives or sends:
  *   { topic: <message_type>, payload: <S2 message>, direction: 'received' | 'sent', resourceId }
@@ -31,10 +33,16 @@ export = function (RED: NodeRedApp): void {
       node.status({ fill: 'green', shape: count > 0 ? 'dot' : 'ring', text: `port ${port}: ${count} connected` })
     }
 
+    // A flow saved before Speed existed has none: real time
+    const configured = config.speed === undefined || String(config.speed) === '' ? 1 : Number(config.speed)
+    const speed = configured > 0 && isFinite(configured) ? configured : 1
+    if (speed !== configured) node.warn(`Speed ${String(config.speed)} is not a number above 0: replaying in real time`)
+
     const simulator = new S2CemSimulator({
       // No port, as in an imported flow that leaves it out, picks a free one
       port: Number(config.port || 0),
       controlType: config.controlType,
+      speed,
       onMessage: ({ direction, resourceId, message }) => {
         node.send({ topic: message.message_type, payload: message, direction, resourceId })
       },
