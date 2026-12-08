@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `s2-frbc` accepts a `PowerMeasurement` on its input, as `s2-ombc` does. (#125)
 - `s2-cem-sim`: a CEM simulator, to test a resource manager flow without a real CEM. Point an `s2-cem-config` at `ws://127.0.0.1:<port>/`. It selects OMBC, FRBC or PEBC, sends instructions on input, and outputs every S2 message it receives and sends. WebSocket only, so not for `s2-dbus`. New example: `cem-simulator-quickstart`. (#127)
 - S2 Connect pairing for `s2-resource` and `s2-websocket`. Set `Connection: S2 Connect` and the CEM's pairing URL in `s2-cem-config`, then pair a resource with the pairing code the CEM shows. Each session then starts with S2 Connect's session initiation and no Handshake. The pairing survives a restart. (#131)
+- Example `cem-simulator-dashboard`: a simulated battery and `s2-cem-sim` on a Node-RED Dashboard 2.0 page, to send instructions and see the state of charge. Needs `@flowfuse/node-red-dashboard`; the package itself doesn't depend on it. (#128)
 
 ### Fixed
 

@@ -1,0 +1,543 @@
+[
+    {
+        "id": "c8d9e0f1a2b30001",
+        "type": "tab",
+        "label": "S2 - CEM simulator dashboard",
+        "disabled": false,
+        "info": "A simulated battery and the s2-cem-sim CEM simulator on a Node-RED Dashboard 2.0 page, with no real CEM or battery.\n\nNeeds the dashboard package **@flowfuse/node-red-dashboard**: install it from the palette manager before you import this flow. Node-RED stops all flows when a flow holds a node type that isn't installed.\n\nDeploy and open the dashboard at `/dashboard`. The **CEM** group sends an FRBC instruction for the battery's Charge, Idle or Discharge mode. The **Battery** group shows the state of charge and the last instruction the battery received, and sets the state of charge with a slider.\n\nAn instruction's `operationModeFactor` picks the power in the mode's range: 0 is its start, 1 its end. So Charge at factor 1 is 3000 W and Discharge at factor 0 is -3000 W.\n\nThe battery's system description is that of s2-resource's Battery preset, for 10 kWh and 3000 W.\n\nThe battery is built from s2-websocket, s2-rm and s2-frbc, so the flow shows the messages s2-frbc sends and the confirmation it expects. s2-resource's FRBC control type does the same in one node, with auto-confirm: see the example s2-resource-frbc-boiler.\n\nIf you already have a Dashboard 2.0 dashboard, move the page to its ui-base and delete the imported ui-base and ui-theme: Dashboard 2.0 supports one ui-base.\n\nAny other dashboard can use the same messages: the s2-cem-sim and s2-frbc help describe them.",
+        "env": []
+    },
+    {
+        "id": "c8d9e0f1a2b30002",
+        "type": "comment",
+        "z": "c8d9e0f1a2b30001",
+        "name": "Needs @flowfuse/node-red-dashboard - see this tab's description",
+        "info": "",
+        "x": 250,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "c8d9e0f1a2b30003",
+        "type": "comment",
+        "z": "c8d9e0f1a2b30001",
+        "name": "CEM: listens on ws://127.0.0.1:8767/, selects FRBC",
+        "info": "",
+        "x": 250,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "c8d9e0f1a2b30030",
+        "type": "ui-button",
+        "z": "c8d9e0f1a2b30001",
+        "group": "c8d9e0f1a2b30044",
+        "name": "",
+        "label": "Charge",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"actuatorId\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"operationModeId\": \"81f91e38-365a-46ae-8327-d58768157677\", \"operationModeFactor\": 1}",
+        "payloadType": "json",
+        "topic": "Instruction",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str",
+        "x": 110,
+        "y": 140,
+        "wires": [
+            [
+                "c8d9e0f1a2b30010"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30031",
+        "type": "ui-button",
+        "z": "c8d9e0f1a2b30001",
+        "group": "c8d9e0f1a2b30044",
+        "name": "",
+        "label": "Idle",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"actuatorId\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"operationModeId\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"operationModeFactor\": 1}",
+        "payloadType": "json",
+        "topic": "Instruction",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str",
+        "x": 110,
+        "y": 180,
+        "wires": [
+            [
+                "c8d9e0f1a2b30010"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30032",
+        "type": "ui-button",
+        "z": "c8d9e0f1a2b30001",
+        "group": "c8d9e0f1a2b30044",
+        "name": "",
+        "label": "Discharge",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"actuatorId\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"operationModeId\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"operationModeFactor\": 0}",
+        "payloadType": "json",
+        "topic": "Instruction",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str",
+        "x": 110,
+        "y": 220,
+        "wires": [
+            [
+                "c8d9e0f1a2b30010"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30010",
+        "type": "s2-cem-sim",
+        "z": "c8d9e0f1a2b30001",
+        "name": "",
+        "port": 8767,
+        "controlType": "FILL_RATE_BASED_CONTROL",
+        "x": 330,
+        "y": 180,
+        "wires": [
+            [
+                "c8d9e0f1a2b30025"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30025",
+        "type": "debug",
+        "z": "c8d9e0f1a2b30001",
+        "name": "S2 messages",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 530,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "c8d9e0f1a2b30004",
+        "type": "comment",
+        "z": "c8d9e0f1a2b30001",
+        "name": "Resource: a 10 kWh battery, FRBC over WebSocket",
+        "info": "",
+        "x": 240,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "c8d9e0f1a2b30013",
+        "type": "s2-websocket",
+        "z": "c8d9e0f1a2b30001",
+        "name": "",
+        "cem": "c8d9e0f1a2b30011",
+        "rmConfig": "c8d9e0f1a2b30012",
+        "reconnectInterval": 5,
+        "debug": false,
+        "x": 120,
+        "y": 320,
+        "wires": [
+            [
+                "c8d9e0f1a2b30014"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30014",
+        "type": "s2-rm",
+        "z": "c8d9e0f1a2b30001",
+        "name": "RM - Battery",
+        "rmConfig": "c8d9e0f1a2b30012",
+        "cem": "",
+        "x": 290,
+        "y": 320,
+        "wires": [
+            [
+                "c8d9e0f1a2b30013"
+            ],
+            [
+                "c8d9e0f1a2b30015"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30015",
+        "type": "s2-frbc",
+        "z": "c8d9e0f1a2b30001",
+        "name": "",
+        "frbcConfig": "c8d9e0f1a2b30016",
+        "x": 450,
+        "y": 320,
+        "wires": [
+            [
+                "c8d9e0f1a2b30020"
+            ],
+            [
+                "c8d9e0f1a2b30014"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30021",
+        "type": "inject",
+        "z": "c8d9e0f1a2b30001",
+        "name": "every 2 s",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "2",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "tick",
+        "x": 460,
+        "y": 400,
+        "wires": [
+            [
+                "c8d9e0f1a2b30020"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30024",
+        "type": "ui-slider",
+        "z": "c8d9e0f1a2b30001",
+        "group": "c8d9e0f1a2b30043",
+        "name": "",
+        "label": "Set state of charge (%)",
+        "tooltip": "",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "outs": "end",
+        "topic": "SetFillLevel",
+        "topicType": "str",
+        "thumbLabel": true,
+        "showTicks": "always",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "className": "",
+        "iconPrepend": "",
+        "iconAppend": "",
+        "color": "",
+        "colorTrack": "",
+        "colorThumb": "",
+        "showTextField": false,
+        "x": 470,
+        "y": 440,
+        "wires": [
+            [
+                "c8d9e0f1a2b30020"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30020",
+        "type": "function",
+        "z": "c8d9e0f1a2b30001",
+        "name": "Battery simulator",
+        "func": "// Simulates a 10 kWh battery. It charges or discharges at the fill rate of the last instruction,\n// SPEED times faster than real time, and reports its state of charge to s2-frbc. It confirms each\n// instruction straight away; a real flow confirms once the device switched.\nconst SPEED = 60\nconst now = Date.now()\nconst rate = context.get('rate') ?? 0\nlet soc = context.get('soc') ?? 50\nsoc = Math.min(100, Math.max(0, soc + rate * SPEED * (now - (context.get('last') ?? now)) / 1000))\nif (msg.topic === 'SetFillLevel') {\n    const level = Number(msg.payload)\n    if (!Number.isFinite(level)) return null\n    soc = Math.min(100, Math.max(0, level))\n}\ncontext.set('soc', soc)\ncontext.set('last', now)\n\nif (msg.topic === 'ActuatorInstruction') {\n    context.set('rate', msg.payload.fillRate)\n    const confirmation = { topic: 'ActuatorConfirmation', payload: msg.payload, cemId: msg.cemId }\n    return [confirmation, null, { payload: `${msg.payload.operationModeLabel} at ${msg.payload.values} W` }]\n}\nif (msg.topic === 'Deselected') {\n    // The CEM is gone or controls the battery otherwise: stop where it is\n    context.set('rate', 0)\n    return [null, null, { payload: 'None' }]\n}\nif (msg.topic !== 'tick' && msg.topic !== 'SetFillLevel') return null\nconst fillLevel = Math.round(soc * 10) / 10\nreturn [{ topic: 'StorageStatus', payload: { fillLevel } }, { payload: fillLevel }, null]\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// After a deploy or restart no instruction runs: s2-frbc starts afresh, and the time since\n// the last tick must not count as charging or discharging\ncontext.set('rate', 0)\ncontext.set('last', undefined)\n",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 380,
+        "wires": [
+            [
+                "c8d9e0f1a2b30015"
+            ],
+            [
+                "c8d9e0f1a2b30022",
+                "c8d9e0f1a2b30024"
+            ],
+            [
+                "c8d9e0f1a2b30023"
+            ]
+        ]
+    },
+    {
+        "id": "c8d9e0f1a2b30022",
+        "type": "ui-gauge",
+        "z": "c8d9e0f1a2b30001",
+        "name": "",
+        "group": "c8d9e0f1a2b30043",
+        "order": 1,
+        "value": "payload",
+        "valueType": "msg",
+        "width": 3,
+        "height": 3,
+        "gtype": "gauge-half",
+        "gstyle": "rounded",
+        "title": "State of charge",
+        "alwaysShowTitle": false,
+        "floatingTitlePosition": "top-left",
+        "units": "%",
+        "icon": "",
+        "prefix": "",
+        "suffix": "",
+        "segments": [
+            {
+                "from": "0",
+                "color": "#ea5353",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "20",
+                "color": "#ffc800",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "50",
+                "color": "#5cd65c",
+                "text": "",
+                "textType": "label"
+            }
+        ],
+        "min": 0,
+        "max": 100,
+        "sizeThickness": 16,
+        "sizeGap": 4,
+        "sizeKeyThickness": 8,
+        "styleRounded": true,
+        "styleGlow": false,
+        "className": "",
+        "x": 920,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "c8d9e0f1a2b30023",
+        "type": "ui-text",
+        "z": "c8d9e0f1a2b30001",
+        "group": "c8d9e0f1a2b30043",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Instruction",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#717171",
+        "wrapText": false,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 920,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "c8d9e0f1a2b30011",
+        "type": "s2-cem-config",
+        "name": "CEM simulator :8767",
+        "url": "ws://127.0.0.1:8767/",
+        "apiPrefix": ""
+    },
+    {
+        "id": "c8d9e0f1a2b30012",
+        "type": "s2-rm-config",
+        "name": "S2 RM battery",
+        "resourceId": "8a3e5c71-2f4b-4d6a-9c8e-1b0f7d2a6e93",
+        "rmName": "RM: Battery",
+        "roles": "ENERGY_STORAGE",
+        "controlTypes": "FILL_RATE_BASED_CONTROL",
+        "serialNumber": "",
+        "manufacturer": "Victron Energy",
+        "model": "Virtual RM",
+        "firmwareVersion": "1.0.0",
+        "providesPowerMeasurement": "",
+        "providesForecast": false,
+        "instructionPollIntervalMs": 2000,
+        "skipInstructionStatus": false
+    },
+    {
+        "id": "c8d9e0f1a2b30016",
+        "type": "s2-frbc-config",
+        "name": "Battery 10 kWh",
+        "systemDescription": "{\"actuators\": [{\"id\": \"fb172498-75ae-484d-bed9-d66f15863ec4\", \"diagnostic_label\": \"Battery\", \"supported_commodities\": [\"ELECTRICITY\"], \"operation_modes\": [{\"id\": \"81f91e38-365a-46ae-8327-d58768157677\", \"diagnostic_label\": \"Charge\", \"abnormal_condition_only\": false, \"elements\": [{\"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}, \"fill_rate\": {\"start_of_range\": 0, \"end_of_range\": 0.00833333}, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.3_PHASE_SYMMETRIC\", \"start_of_range\": 0, \"end_of_range\": 3000}]}]}, {\"id\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"diagnostic_label\": \"Idle\", \"abnormal_condition_only\": false, \"elements\": [{\"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}, \"fill_rate\": {\"start_of_range\": 0, \"end_of_range\": 0}, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.3_PHASE_SYMMETRIC\", \"start_of_range\": 0, \"end_of_range\": 0}]}]}, {\"id\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"diagnostic_label\": \"Discharge\", \"abnormal_condition_only\": false, \"elements\": [{\"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}, \"fill_rate\": {\"start_of_range\": -0.00833333, \"end_of_range\": 0}, \"power_ranges\": [{\"commodity_quantity\": \"ELECTRIC.POWER.3_PHASE_SYMMETRIC\", \"start_of_range\": -3000, \"end_of_range\": 0}]}]}], \"transitions\": [{\"id\": \"81f91e38-365a-46ae-8327-8d47b41fe2da\", \"from\": \"81f91e38-365a-46ae-8327-d58768157677\", \"to\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"81f91e38-365a-46ae-8327-dca4a1a505cb\", \"from\": \"81f91e38-365a-46ae-8327-d58768157677\", \"to\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"93939221-8027-434f-a743-d58768157677\", \"from\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"to\": \"81f91e38-365a-46ae-8327-d58768157677\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"93939221-8027-434f-a743-dca4a1a505cb\", \"from\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"to\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"a411bf2a-e1d1-4c5a-852f-d58768157677\", \"from\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"to\": \"81f91e38-365a-46ae-8327-d58768157677\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}, {\"id\": \"a411bf2a-e1d1-4c5a-852f-8d47b41fe2da\", \"from\": \"a411bf2a-e1d1-4c5a-852f-dca4a1a505cb\", \"to\": \"93939221-8027-434f-a743-8d47b41fe2da\", \"start_timers\": [], \"blocking_timers\": [], \"abnormal_condition_only\": false}], \"timers\": []}], \"storage\": {\"diagnostic_label\": \"Battery\", \"fill_level_label\": \"%\", \"provides_leakage_behaviour\": false, \"provides_fill_level_target_profile\": false, \"provides_usage_forecast\": false, \"fill_level_range\": {\"start_of_range\": 0, \"end_of_range\": 100}}}",
+        "leakageBehaviour": ""
+    },
+    {
+        "id": "c8d9e0f1a2b30040",
+        "type": "ui-base",
+        "name": "Dashboard",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "default",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "c8d9e0f1a2b30041",
+        "type": "ui-theme",
+        "name": "Default theme",
+        "colors": {
+            "surface": "#fcfcfd",
+            "primary": "#0d74ce",
+            "bgPage": "#f9f9fb",
+            "groupBg": "#ffffff",
+            "groupOutline": "#d9d9e0"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "4px",
+            "widgetGap": "12px"
+        }
+    },
+    {
+        "id": "c8d9e0f1a2b30042",
+        "type": "ui-page",
+        "name": "S2 CEM simulator",
+        "ui": "c8d9e0f1a2b30040",
+        "path": "/s2-cem-sim",
+        "icon": "battery",
+        "layout": "grid",
+        "theme": "c8d9e0f1a2b30041",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "tabs": [],
+        "untabbedGroups": "tabs",
+        "order": -1,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "c8d9e0f1a2b30044",
+        "type": "ui-group",
+        "name": "CEM",
+        "page": "c8d9e0f1a2b30042",
+        "width": 3,
+        "height": 1,
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "c8d9e0f1a2b30043",
+        "type": "ui-group",
+        "name": "Battery",
+        "page": "c8d9e0f1a2b30042",
+        "width": 4,
+        "height": 1,
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    }
+]
