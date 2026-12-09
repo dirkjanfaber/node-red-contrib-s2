@@ -480,6 +480,20 @@ describe('s2-ombc - confirm mode', () => {
     expect((cmd!.ombc as { activeOperationModeId: string }).activeOperationModeId).toBe('mode-standby')
   })
 
+  it('reports the last confirmed mode when OMBC is selected again, not an older default', () => {
+    const { node, handlers } = setupNode()
+    handlers.input({ payload: { confirmedOperationModeIndex: 0 } }, jest.fn(), jest.fn())
+    selectControlType(handlers, 'cem-1', 'OPERATION_MODE_BASED_CONTROL')
+    handlers.input({ payload: { confirmedOperationModeIndex: 1 } }, jest.fn(), jest.fn())
+    selectControlType(handlers, 'cem-1', 'NOT_CONTROLABLE')
+
+    ;(node.send as jest.Mock).mockClear()
+    selectControlType(handlers, 'cem-1', 'OPERATION_MODE_BASED_CONTROL')
+
+    const cmd = getCommandCalls(node).find(c => c.command === 'UpdateStatus')
+    expect(cmd!.ombc).toEqual({ activeOperationModeId: 'mode-on', operationModeFactor: 1 })
+  })
+
   it('rejects a confirm with no cemId when more than one CEM has OMBC selected', () => {
     const { handlers } = setupNode()
     selectControlType(handlers, 'cem-1', 'OPERATION_MODE_BASED_CONTROL')
@@ -720,10 +734,9 @@ describe('s2-ombc - status request notification', () => {
     expect(getInstructionOutputCalls(node).find(m => m.topic === 'ModeRequest')).toBeUndefined()
   })
 
-  it('resets the CEM status when another control type is selected', () => {
+  it('asks again when another control type was selected and no mode was ever confirmed', () => {
     const { node, handlers } = setupNode()
     selectControlType(handlers, 'cem-1', 'OPERATION_MODE_BASED_CONTROL')
-    handlers.input({ cemId: 'cem-1', payload: { confirmedOperationModeId: 'mode-on' } }, jest.fn(), jest.fn())
     handlers.input({ cemId: 'cem-1', payload: { message_type: 'SelectControlType', control_type: 'POWER_ENVELOPE_BASED_CONTROL' } }, jest.fn(), jest.fn())
     ;(node.send as jest.Mock).mockClear()
 
