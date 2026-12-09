@@ -88,13 +88,15 @@ describe('s2-cem-sim node', () => {
   })
 
   it.each([
-    ['left out', undefined, false],
-    ['empty', '', false],
-    ['0', '0', true],
-    ['not a number', 'fast', true]
-  ])('replays in real time when Speed is %s, and warns for a value it cannot use', async (_case, speed, warns) => {
-    const { node, close } = setupNode({ port: 0, speed })
-    expect((node.warn as jest.Mock).mock.calls).toEqual(warns ? [[`Speed ${speed} is not a number above 0: replaying in real time`]] : [])
+    ['left out', undefined, undefined],
+    ['empty', '', undefined],
+    ['0', '0', 'Speed must be a number above 0, got 0'],
+    ['not a number', 'fast', 'Speed must be a number above 0, got NaN']
+  ])('replays a PriceProfile in real time when Speed is %s, and refuses one for a value it cannot use', async (_case, speed, error) => {
+    const { handlers, close } = setupNode({ port: 0, speed })
+    const done = jest.fn()
+    handlers.input({ topic: 'PriceProfile', payload: { prices: [{ start: 0, price: 1 }] } }, jest.fn(), done)
+    expect(done).toHaveBeenCalledWith(...(error ? [expect.objectContaining({ message: error })] : []))
     await close()
   })
 

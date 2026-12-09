@@ -29,8 +29,8 @@ export function replayPrices (profile: unknown, speed: number, onPrice: (cheap: 
 
   // The average rather than the median: it splits a two-level tariff whichever level has more hours
   const average = (prices as number[]).reduce((sum, price) => sum + price, 0) / prices.length
-  // The sum rounds, so equal prices can come out just below their average
-  const cheapBelow = average - 1e-9 * Math.max(1, Math.abs(average))
+  // The sum rounds, so equal prices can come out just below their average; relative, for any unit
+  const cheapBelow = average - 1e-9 * Math.abs(average)
   const timers = starts.map((start, i) => setTimeout(() => onPrice((prices[i] as number) < cheapBelow), (start - starts[0]) / speed))
   return () => timers.forEach(clearTimeout)
 }
@@ -46,7 +46,7 @@ export function priceInstructions (systemDescription: S2IncomingMessage, fillLev
     return modeForPrice(modes, (mode) => mode.power_ranges as PowerRange[], cheap)
   }
   return (systemDescription.actuators as Actuator[]).flatMap((actuator) =>
-    modeForPrice(modesAt(actuator.operation_modes, fillLevel), (mode) => elementAt(mode.elements as OperationModeElement[], fillLevel).power_ranges, cheap)
+    modeForPrice(modesAt(actuator.operation_modes, fillLevel, storageRange(systemDescription)), (mode) => elementAt(mode.elements as OperationModeElement[], fillLevel).power_ranges, cheap)
       .map((instruction) => ({ actuatorId: actuator.id, ...instruction })))
 }
 
@@ -62,20 +62,26 @@ function modeForPrice (modes: OperationMode[], powerRanges: (mode: OperationMode
   return [{ operationModeId: best.mode.id, operationModeFactor: best.factor }]
 }
 
-// Positive is consumption. The phases add up; other commodities don't count.
+// Positive is consumption. The phases add up, unless a 3_PHASE_SYMMETRIC range gives the power, as
+// in s2-ombc; other commodities don't count.
 function electricPower (ranges: PowerRange[], factor: number): number {
-  return ranges
-    .filter((range) => range.commodity_quantity.startsWith('ELECTRIC.'))
+  const symmetric = ranges.filter((range) => range.commodity_quantity === 'ELECTRIC.POWER.3_PHASE_SYMMETRIC')
+  return (symmetric.length > 0 ? symmetric : ranges.filter((range) => range.commodity_quantity.startsWith('ELECTRIC.')))
     .reduce((sum, range) => sum + interpolate(range, factor), 0)
 }
 
-// s2-frbc refuses a mode without an element for the fill level. All modes when none has one, as
-// when the fill level is outside the storage's range: then the nearest element counts.
-function modesAt (modes: OperationMode[], fillLevel: number | undefined): OperationMode[] {
+function storageRange (systemDescription: S2IncomingMessage): { start_of_range: number, end_of_range: number } | undefined {
+  return (systemDescription.storage as { fill_level_range?: { start_of_range: number, end_of_range: number } } | undefined)?.fill_level_range
+}
+
+// s2-frbc refuses a mode without an element for the fill level. Outside the storage's range, where
+// no mode may have one, all modes, and the nearest element counts.
+function modesAt (modes: OperationMode[], fillLevel: number | undefined, storage: { start_of_range: number, end_of_range: number } | undefined): OperationMode[] {
   if (fillLevel === undefined) return modes
   const covering = modes.filter((mode) => (mode.elements as OperationModeElement[]).some((e) =>
     fillLevel >= e.fill_level_range.start_of_range && fillLevel <= e.fill_level_range.end_of_range))
-  return covering.length > 0 ? covering : modes
+  const inStorage = storage !== undefined && fillLevel >= storage.start_of_range && fillLevel <= storage.end_of_range
+  return covering.length > 0 || inStorage ? covering : modes
 }
 
 // The first element while the fill level is unknown

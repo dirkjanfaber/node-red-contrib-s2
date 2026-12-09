@@ -33,10 +33,9 @@ export = function (RED: NodeRedApp): void {
       node.status({ fill: 'green', shape: count > 0 ? 'dot' : 'ring', text: `port ${port}: ${count} connected` })
     }
 
-    // A flow saved before Speed existed has none: real time
-    const configured = config.speed === undefined || String(config.speed) === '' ? 1 : Number(config.speed)
-    const speed = configured > 0 && isFinite(configured) ? configured : 1
-    if (speed !== configured) node.warn(`Speed ${String(config.speed)} is not a number above 0: replaying in real time`)
+    // A flow saved before Speed existed has none: real time. Another value that is not above 0 makes a
+    // PriceProfile fail.
+    const speed = config.speed === undefined || String(config.speed) === '' ? 1 : Number(config.speed)
 
     const simulator = new S2CemSimulator({
       // No port, as in an imported flow that leaves it out, picks a free one

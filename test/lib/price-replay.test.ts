@@ -74,6 +74,14 @@ describe('replayPrices', () => {
     expect(calls).toEqual(Array(24).fill(false))
   })
 
+  it('splits cheap from expensive whatever the unit of the prices', () => {
+    const calls: boolean[] = []
+    replayPrices([{ start: 0, price: 0.10e-9 }, { start: QUARTER, price: 0.30e-9 }], 1, (cheap) => calls.push(cheap))
+
+    jest.advanceTimersByTime(QUARTER)
+    expect(calls).toEqual([true, false])
+  })
+
   it.each([
     ['not an array', { start: 0, price: 1 }, 'prices must be a non-empty array'],
     ['empty', [], 'prices must be a non-empty array'],
@@ -147,6 +155,32 @@ describe('priceInstructions', () => {
     }
     expect(priceInstructions(battery, 90, true)).toEqual([{ actuatorId: 'battery', operationModeId: 'idle', operationModeFactor: 0 }])
     expect(priceInstructions(battery, 50, true)).toEqual([{ actuatorId: 'battery', operationModeId: 'charge', operationModeFactor: 1 }])
+  })
+
+  it('FRBC: no instruction when no mode has an element for a fill level inside the storage range', () => {
+    const element = (start: number, end: number) => ({
+      fill_level_range: { start_of_range: start, end_of_range: end },
+      power_ranges: [{ commodity_quantity: L1, start_of_range: 0, end_of_range: 5000 }]
+    })
+    const battery = {
+      message_type: 'FRBC.SystemDescription',
+      storage: { fill_level_range: { start_of_range: 0, end_of_range: 100 } },
+      actuators: [{ id: 'battery', operation_modes: [{ id: 'charge', abnormal_condition_only: false, elements: [element(0, 80)] }] }]
+    }
+    expect(priceInstructions(battery, 90, true)).toEqual([])
+    expect(priceInstructions(battery, 120, true)).toEqual([{ actuatorId: 'battery', operationModeId: 'charge', operationModeFactor: 1 }])
+  })
+
+  it('counts a 3_PHASE_SYMMETRIC range as the power, not added to the phases', () => {
+    const range = (commodity: string, power: number) => ({ commodity_quantity: commodity, start_of_range: 0, end_of_range: power })
+    const ombc = {
+      message_type: 'OMBC.SystemDescription',
+      operation_modes: [
+        { id: 'both', abnormal_condition_only: false, power_ranges: [range('ELECTRIC.POWER.3_PHASE_SYMMETRIC', 3000), range(L1, 1000), range('ELECTRIC.POWER.L2', 1000), range('ELECTRIC.POWER.L3', 1000)] },
+        { id: 'more', abnormal_condition_only: false, power_ranges: [range('ELECTRIC.POWER.3_PHASE_SYMMETRIC', 4000)] }
+      ]
+    }
+    expect(priceInstructions(ombc, undefined, true)).toEqual([{ operationModeId: 'more', operationModeFactor: 1 }])
   })
 
   it.each([
