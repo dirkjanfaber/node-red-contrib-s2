@@ -222,10 +222,12 @@ export class OMBCController {
     return (mode?.diagnostic_label as string | undefined) || modeId
   }
 
-  private toPowerMeasurementValues (rawValues: unknown): PowerMeasurementValue[] {
-    const measurement = this.opts.powerMeasurement
+  // A PowerMeasurement input's payload as S2 values, in the configured measurement shape if any.
+  // Static so FRBCController takes the same input.
+  static toPowerMeasurementValues (payload: Record<string, unknown>, measurement?: PowerMeasurementConfig, onWarn?: (message: string) => void): PowerMeasurementValue[] {
+    let rawValues = Object.prototype.hasOwnProperty.call(payload, 'values') ? payload.values : payload.commodityPower
     const numericArray = Array.isArray(rawValues) && rawValues.every(value => typeof value === 'number')
-    const warn = (message: string): void => this.opts.onWarn?.(`PowerMeasurement values: ${message}`)
+    const warn = (message: string): void => onWarn?.(`PowerMeasurement values: ${message}`)
 
     if (rawValues === null || rawValues === 0) {
       rawValues = 0
@@ -481,11 +483,9 @@ export class OMBCController {
           return
         }
       }
-      const hasValues = Object.prototype.hasOwnProperty.call(payload, 'values')
-      const rawValues = hasValues ? payload.values : payload.commodityPower
       let values: PowerMeasurementValue[]
       try {
-        values = this.toPowerMeasurementValues(rawValues)
+        values = OMBCController.toPowerMeasurementValues(payload, this.opts.powerMeasurement, this.opts.onWarn)
       } catch (err) {
         done(err as Error)
         return

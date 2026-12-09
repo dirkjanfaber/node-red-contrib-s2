@@ -40,8 +40,8 @@ export interface PowerMeasurementUpdate {
  * both relay measurements identically without duplicating the logic.
  *
  * Accepts either the raw D-Bus-key shape (`{ 'Ac/Power': 1800 }`) or a friendlier `values` shape
- * (`{ values: 10 | [11, 22, 33] }`). When `values` is absent, `commodityPower` can provide
- * S2-shaped commodity/value entries; `values` takes precedence when both are present.
+ * (`{ values: 10 | [11, 22, 33] }`). `values`, or `commodityPower` when `values` is absent, can
+ * also hold S2-shaped commodity/value entries.
  */
 export class PowerMeasurementCache {
   private readonly measurementType: string
@@ -91,7 +91,8 @@ export class PowerMeasurementCache {
         } else if (this.measurementType === '3_PHASE_SYMMETRIC') {
           setValue('Ac/Power', 0)
         }
-      } else if (valuesKey === 'commodityPower') {
+      } else if (valuesKey === 'commodityPower' || (Array.isArray(values) && values.some(value => value !== null && typeof value === 'object'))) {
+        // `values` may carry it too, as s2-ombc's PowerMeasurement input accepts.
         // Native S2 shape (PowerMeasurementValue[]) - never falls through to the generic
         // scalar/array-of-numbers branches below, which are for the friendly `values` shape only
         // and would otherwise silently misinterpret a malformed commodityPower payload (e.g. a
@@ -121,8 +122,9 @@ export class PowerMeasurementCache {
               if (value !== undefined) setValue(key, value)
             })
           }
+          if (Object.keys(raw).length === 0) warning = `${valuesKey} has no entry for the configured power measurement (${Object.values(this.props).join(', ')})`
         } else {
-          warning = 'commodityPower must be a non-empty array of { commodity_quantity, value } entries'
+          warning = `${valuesKey} must be a non-empty array of { commodity_quantity, value } entries`
         }
       } else if (this.measurementType === 'L1_L2_L3') {
         const phaseKeys = Object.keys(this.props)

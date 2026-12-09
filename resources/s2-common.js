@@ -112,10 +112,11 @@ window.__s2Common.versionAtLeast = function (version, minimum) {
 }
 
 // Keeps a dialog's Update or Done button $ok disabled until a delayed check of its values passes,
-// and shows the check's errors in $err. check(done) calls done({ valid, errors }). Pass the button
-// and error box found in oneditprepare, and let check read inputs captured there with val(). The
-// timer may fire after the dialog closed, or while the "..." JSON editor has it detached: then a
-// lookup by id finds nothing, typedInput() throws, and another dialog's button may have that id.
+// and shows the check's errors, if any, in $err. check(done) calls done({ valid, errors }). Pass
+// the button and error box found in oneditprepare, and let check read inputs captured there with
+// val(). The timer may fire after the dialog closed, or while the "..." JSON editor has it
+// detached: then a lookup by id finds nothing, typedInput() throws, and another dialog's button
+// may have that id.
 window.__s2Common.validationGate = function ($ok, $err, check) {
   let timer = null
   let seq = 0
@@ -123,11 +124,12 @@ window.__s2Common.validationGate = function ($ok, $err, check) {
   function set (result) {
     const valid = !!result.valid
     $ok.prop('disabled', !valid).toggleClass('ui-state-disabled', !valid)
-    if (valid) {
+    const errors = result.errors || []
+    if (valid || errors.length === 0) {
       $err.hide()
     } else {
       $err.empty()
-      ;(result.errors || []).forEach(function (e) { $('<div>').text(e).appendTo($err) })
+      errors.forEach(function (e) { $('<div>').text(e).appendTo($err) })
       $err.show()
     }
   }

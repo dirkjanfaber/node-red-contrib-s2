@@ -1,8 +1,10 @@
 <script src="resources/node-red-contrib-s2/s2-common.js"></script>
 <script src="resources/node-red-contrib-s2/s2-ombc-editor.js"></script>
+<script src="resources/node-red-contrib-s2/s2-frbc-editor.js"></script>
 <script type="text/javascript">
   (function () {
     const ombcEditor = window.__s2OmbcEditor
+    const frbcEditor = window.__s2FrbcEditor
     window.__s2Common.watchResourceIds(RED)
     // Shared across oneditprepare/oneditsave (siblings in the same registerType closure, not
     // nested functions) - oneditprepare always resets this at the start of each edit session
@@ -52,6 +54,11 @@
         systemDescription: { value: '', required: false },
         defaultOperationModeId: { value: '' },
         autoConfirmInstructions: { value: false },
+        // The FRBC system description, and the Friendly form it was made from (both JSON). The
+        // runtime reads the first only; the dialog shows the form while the two still agree.
+        frbcSystemDescription: { value: '', required: false },
+        frbcForm: { value: '' },
+        frbcAutoConfirmInstructions: { value: false },
         // Release whose behaviour a node has; only newly added nodes get it (flows Node-RED loads or
         // imports don't get defaults). 0.9.7: built-in OMBC's ModeRequest carries { message, modes }.
         version: { value: '0.9.7' },
@@ -208,7 +215,7 @@
         })
 
         // Advertised Control Types are picked manually only when Control type: None - when
-        // Control type: OMBC is built in, oneditsave advertises OPERATION_MODE_BASED_CONTROL
+        // Control type: OMBC or FRBC is built in, oneditsave advertises that control type
         // automatically, so there's nothing to pick here (it's already chosen on the Control
         // Type tab).
         function showControlTypesSection () {
@@ -246,6 +253,7 @@
         function showControlTypeSection () {
           const t = $('#node-input-controlType').val()
           $('#s2-resource-ct-ombc').toggle(t === 'ombc')
+          $('#s2-resource-ct-frbc').toggle(t === 'frbc')
           $('#s2-resource-ct-none').toggle(t === 'none')
         }
         $('#node-input-controlType').on('change', showControlTypeSection)
@@ -274,6 +282,8 @@
         })
 
         function scheduleSchemaValidation () {
+          // While FRBC is selected, Done is the FRBC gate's (see validateControlType).
+          if ($('#node-input-controlType').val() === 'frbc') return
           if (currentOmbcMode !== 'advanced') {
             gate.pass()
             return
@@ -409,6 +419,189 @@
           showOmbcFriendlySection()
         }
 
+        // -- FRBC --
+        //
+        // The JSON field always holds what gets saved, and is what Done waits for. The Friendly
+        // form is only a way to write it: every edit there rewrites the JSON, and the form shows
+        // only while it would write exactly the JSON that is there. So neither view can save over
+        // the other's work, and there is no current view to keep track of.
+
+        const $fsd = $('#node-input-frbcSystemDescription')
+        const $frbcForm = $('#node-input-frbcForm')
+        const $frbcFriendly = $('#s2-resource-frbc-friendly-section')
+        const $frbcModes = $('#s2-resource-frbc-mode-list')
+        $fsd.typedInput({ types: ['json'] })
+
+        let savedFrbcForm = null
+        try { savedFrbcForm = JSON.parse(node.frbcForm) } catch (e) { /* none saved yet */ }
+        if (!savedFrbcForm || !frbcEditor.presets[savedFrbcForm.preset] || !Array.isArray(savedFrbcForm.modes)) {
+          savedFrbcForm = frbcEditor.presetForm('battery', window.__s2Common.generateUuid)
+        }
+        // All S2 ids come from the saved form, so a save never changes one: the actuator's is this
+        // one, each operation mode keeps its own on its row, and the rest are derived from those.
+        const frbcActuatorId = savedFrbcForm.actuatorId || window.__s2Common.generateUuid()
+
+        function frbcField (name) {
+          return $frbcFriendly.find('#s2-resource-frbc-' + name)
+        }
+
+        function frbcNumber ($input) {
+          const value = $input.val()
+          return value === '' ? null : Number(value)
+        }
+
+        function readFrbcForm () {
+          return {
+            preset: frbcField('preset').val(),
+            actuatorId: frbcActuatorId,
+            unit: frbcField('unit').val(),
+            min: frbcNumber(frbcField('min')),
+            max: frbcNumber(frbcField('max')),
+            size: frbcNumber(frbcField('size')),
+            cop: frbcNumber(frbcField('cop')),
+            minOn: frbcNumber(frbcField('min-on')),
+            minOff: frbcNumber(frbcField('min-off')),
+            modes: $frbcModes.find('.s2-frbc-mode').map(function () {
+              const $row = $(this)
+              return {
+                id: $row.data('id'),
+                label: $row.find('.s2-frbc-mode-label').val(),
+                from: frbcNumber($row.find('.s2-frbc-mode-from')),
+                to: frbcNumber($row.find('.s2-frbc-mode-to'))
+              }
+            }).get()
+          }
+        }
+
+        function showFrbcPreset () {
+          const name = frbcField('preset').val()
+          const preset = frbcEditor.presets[name]
+          frbcField('unit-row').toggle(name === 'custom')
+          frbcField('cop-row').toggle(name === 'heatpump')
+          frbcField('timers').toggle(name === 'heatpump')
+          frbcField('size-label').text(preset.sizeLabel)
+          frbcField('size-unit').text(preset.sizeUnit)
+          frbcField('fill-unit').text(frbcField('unit').val())
+        }
+
+        function showFrbcForm (form) {
+          frbcField('preset').val(form.preset)
+          frbcField('unit').val(form.unit)
+          frbcField('min').val(form.min)
+          frbcField('max').val(form.max)
+          frbcField('size').val(form.size)
+          frbcField('cop').val(form.cop)
+          frbcField('min-on').val(form.minOn)
+          frbcField('min-off').val(form.minOff)
+          $frbcModes.editableList('empty')
+          form.modes.forEach(function (mode) { $frbcModes.editableList('addItem', mode) })
+          showFrbcPreset()
+        }
+
+        function frbcFormIsJson () {
+          const json = $fsd.val()
+          if (!json) return true
+          try {
+            return JSON.stringify(JSON.parse(json)) === JSON.stringify(frbcEditor.systemDescription(readFrbcForm()))
+          } catch (e) {
+            return false
+          }
+        }
+
+        const frbcGate = window.__s2Common.validationGate($('#node-dialog-ok'), $('#s2-resource-frbc-error'), function (done) {
+          // Where the JSON is the form's, say what is missing in the form's own words, and only on
+          // the Friendly tab: the JSON tab has nothing to fix it with.
+          const problems = frbcFormIsJson() ? frbcEditor.formProblems(readFrbcForm()) : []
+          if (problems.length > 0) {
+            done({ valid: false, errors: frbcFriendlyShown ? problems : [] })
+          } else {
+            frbcEditor.validateConfig($fsd.val(), '', done)
+          }
+        })
+
+        function writeFrbcJson () {
+          const form = readFrbcForm()
+          $frbcForm.val(JSON.stringify(form))
+          $fsd.typedInput('value', JSON.stringify(frbcEditor.systemDescription(form)))
+          frbcGate.schedule()
+        }
+
+        $frbcModes.css('min-height', '130px').editableList({
+          addItem: function (container, index, mode) {
+            // The add button gives a row without an id: a new operation mode.
+            const isNew = !mode.id
+            container.css({ overflow: 'visible', display: 'block' })
+            const $row = $('<div/>', { class: 's2-ombc-mode-row s2-frbc-mode' })
+              .data('id', mode.id || window.__s2Common.generateUuid())
+              .appendTo(container)
+            $('<input/>', { type: 'text', class: 's2-frbc-mode-label', placeholder: 'Mode label' }).val(mode.label || '').appendTo($row)
+            $('<input/>', { type: 'number', class: 's2-frbc-mode-from', placeholder: 'from' }).val(mode.from == null ? '' : mode.from).appendTo($row)
+            $row.append('to')
+            $('<input/>', { type: 'number', class: 's2-frbc-mode-to', placeholder: 'to' }).val(mode.to == null ? '' : mode.to).appendTo($row)
+            $row.append($('<span/>', { class: 's2-unit-label' }).text('W'))
+            if (isNew) writeFrbcJson()
+          },
+          removeItem: writeFrbcJson,
+          removable: true
+        })
+
+        let frbcFriendlyShown = true
+        function showFrbcView (friendly, warningText) {
+          frbcFriendlyShown = friendly
+          $frbcFriendly.toggle(friendly)
+          $('#s2-resource-frbc-advanced-section').toggle(!friendly)
+          $('#s2-resource-frbc-tab-friendly').toggleClass('s2-tab-active', friendly)
+          $('#s2-resource-frbc-tab-advanced').toggleClass('s2-tab-active', !friendly)
+          $('#s2-resource-frbc-advanced-warning').text(warningText || '').toggle(!!warningText)
+        }
+
+        $('#s2-resource-frbc-tab-advanced').on('click', function (e) {
+          e.preventDefault()
+          showFrbcView(false)
+          frbcGate.schedule()
+        })
+        $('#s2-resource-frbc-tab-friendly').on('click', function (e) {
+          e.preventDefault()
+          if (!frbcFormIsJson()) {
+            showFrbcView(false, 'This JSON is not what the Friendly form writes, so the form cannot show it. Keep editing it here, or empty it to start again from the Friendly form.')
+            return
+          }
+          if (!$fsd.val()) writeFrbcJson()
+          showFrbcView(true)
+          frbcGate.schedule()
+        })
+
+        // A preset replaces what the form holds; the actuator keeps its id.
+        frbcField('preset').on('change', function () {
+          showFrbcForm(frbcEditor.presetForm($(this).val(), window.__s2Common.generateUuid))
+          writeFrbcJson()
+        })
+        frbcField('unit').on('input', showFrbcPreset)
+        // Not on 'change': a field that loses focus to a click on Done fires it, and the new check
+        // would disable Done under that click.
+        $frbcFriendly.on('input', 'input', writeFrbcJson)
+        $fsd.on('change input', function () {
+          if ($('#node-input-controlType').val() === 'frbc') frbcGate.schedule()
+        })
+
+        showFrbcForm(savedFrbcForm)
+        showFrbcView(frbcFormIsJson())
+
+        // The OMBC and the FRBC gate hold the same Done button: the one whose section is not
+        // chosen lets go first, then the other one checks.
+        function validateControlType () {
+          if ($('#node-input-controlType').val() === 'frbc') {
+            gate.pass()
+            if (!$fsd.val()) writeFrbcJson()
+            frbcGate.schedule()
+          } else {
+            frbcGate.pass()
+            scheduleSchemaValidation()
+          }
+        }
+        $('#node-input-controlType').on('change', validateControlType)
+        validateControlType()
+
         window.__s2Common.initializeTooltips()
 
         // Sizes the tray to the widest tab instead of just whichever opened first; 280ms delay clears Node-RED's own width/transition timers (see commit message).
@@ -444,6 +637,8 @@
           // Already chosen on the Control Type tab - advertise it directly rather than reading
           // the (hidden) Control Types checkboxes. NOT_CONTROLABLE sorts first when checked.
           $('#node-input-controlTypes').val(notControlable ? 'NOT_CONTROLABLE,OPERATION_MODE_BASED_CONTROL' : 'OPERATION_MODE_BASED_CONTROL')
+        } else if ($('#node-input-controlType').val() === 'frbc') {
+          $('#node-input-controlTypes').val(notControlable ? 'NOT_CONTROLABLE,FILL_RATE_BASED_CONTROL' : 'FILL_RATE_BASED_CONTROL')
         } else {
           const checkedCt = []
           $('.s2-resource-ct-checkbox:checked').each(function () { checkedCt.push($(this).val()) })
@@ -655,6 +850,7 @@
         <label for="node-input-controlType"><i class="fa fa-sliders"></i> Control type</label>
         <select id="node-input-controlType" style="width:70%">
           <option value="ombc">OMBC - Operation Mode Based</option>
+          <option value="frbc">FRBC - Fill Rate Based</option>
           <option value="none">None - wire manually</option>
         </select>
       </div>
@@ -696,6 +892,79 @@
         </div>
       </div>
 
+      <div id="s2-resource-ct-frbc">
+        <div class="form-row s2-full-row">
+          <div class="s2-tabs">
+            <a href="#" id="s2-resource-frbc-tab-friendly" class="s2-tab s2-tab-active">Friendly</a>
+            <a href="#" id="s2-resource-frbc-tab-advanced" class="s2-tab">Advanced (JSON)</a>
+          </div>
+        </div>
+
+        <div id="s2-resource-frbc-friendly-section">
+          <div class="form-row">
+            <label for="s2-resource-frbc-preset"><i class="fa fa-magic"></i> Preset<i class="fa fa-info-circle tooltip-icon" data-tooltip="Fills in the fields below for a common device; they stay editable. Choosing another preset replaces them. The fill rate of each operation mode is worked out from its power and the capacity or volume, without losses."></i></label>
+            <select id="s2-resource-frbc-preset" style="width:70%">
+              <option value="battery">Battery</option>
+              <option value="boiler">Hot water boiler</option>
+              <option value="heatpump">Heat pump buffer</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="form-row" id="s2-resource-frbc-unit-row">
+            <label for="s2-resource-frbc-unit"><i class="fa fa-tag"></i> Unit<i class="fa fa-info-circle tooltip-icon" data-tooltip="The unit of the fill level, e.g. kWh or bar."></i></label>
+            <input type="text" id="s2-resource-frbc-unit">
+          </div>
+          <div class="form-row">
+            <label for="s2-resource-frbc-min"><i class="fa fa-arrows-v"></i> Fill level<i class="fa fa-info-circle tooltip-icon" data-tooltip="The range the fill level can be in: state of charge for a battery, water temperature for a boiler or buffer. Send the current fill level to this node's input, as a number in msg.payload without a msg.topic."></i></label>
+            <input type="number" id="s2-resource-frbc-min" style="width:80px">
+            <span class="s2-unit-label">to</span>
+            <input type="number" id="s2-resource-frbc-max" style="width:80px; margin-left:6px">
+            <span class="s2-unit-label" id="s2-resource-frbc-fill-unit"></span>
+          </div>
+          <div class="form-row">
+            <label for="s2-resource-frbc-size"><i class="fa fa-database"></i> <span id="s2-resource-frbc-size-label"></span></label>
+            <input type="number" id="s2-resource-frbc-size" min="0" style="width:80px">
+            <span class="s2-unit-label" id="s2-resource-frbc-size-unit"></span>
+          </div>
+          <div class="form-row" id="s2-resource-frbc-cop-row">
+            <label for="s2-resource-frbc-cop"><i class="fa fa-thermometer-half"></i> COP<i class="fa fa-info-circle tooltip-icon" data-tooltip="Coefficient of performance: the heat the heat pump delivers per unit of electricity, e.g. 3.5."></i></label>
+            <input type="number" id="s2-resource-frbc-cop" min="0" step="0.1" style="width:80px">
+          </div>
+          <div id="s2-resource-frbc-timers">
+          <div class="form-row">
+            <label for="s2-resource-frbc-min-on"><i class="fa fa-clock-o"></i> Min. on time<i class="fa fa-info-circle tooltip-icon" data-tooltip="How long the device stays on once switched on, before the CEM may switch it off. On is any operation mode with a power range other than 0 W. 0 for no minimum."></i></label>
+            <input type="number" id="s2-resource-frbc-min-on" min="0" style="width:80px">
+            <span class="s2-unit-label">min</span>
+          </div>
+          <div class="form-row">
+            <label for="s2-resource-frbc-min-off"><i class="fa fa-clock-o"></i> Min. off time<i class="fa fa-info-circle tooltip-icon" data-tooltip="How long the device stays off once switched off, before the CEM may switch it on. 0 for no minimum."></i></label>
+            <input type="number" id="s2-resource-frbc-min-off" min="0" style="width:80px">
+            <span class="s2-unit-label">min</span>
+          </div>
+          </div>
+          <div class="form-row">
+            <label class="s2-section-label"><i class="fa fa-list"></i> Operation modes and their power range</label>
+          </div>
+          <div class="form-row s2-full-row">
+            <ol id="s2-resource-frbc-mode-list"></ol>
+          </div>
+        </div>
+
+        <div id="s2-resource-frbc-advanced-section" class="form-row s2-full-row" style="display:none;">
+          <div id="s2-resource-frbc-advanced-warning" class="s2-ombc-advanced-warning" style="display:none;"></div>
+          <input type="text" id="node-input-frbcSystemDescription">
+        </div>
+        <input type="hidden" id="node-input-frbcForm">
+
+        <div class="form-row s2-full-row">
+          <div id="s2-resource-frbc-error" class="s2-ombc-advanced-warning" style="display:none;"></div>
+        </div>
+
+        <div class="form-row s2-full-row">
+          <label class="s2-checkbox-label"><input type="checkbox" id="node-input-frbcAutoConfirmInstructions"> Auto-confirm instructions (FRBC.Instruction)<i class="fa fa-info-circle tooltip-icon" data-tooltip="FRBC.Instruction is the message a CEM sends to ask this resource to switch its actuator to an operation mode. Unchecked by default: your flow should confirm the switch (the ActuatorInstruction sent back to this node's input with msg.topic ActuatorConfirmation) once it knows the hardware actually did it. Check this only if your device has no way to report its own state back to the flow, so this node reports the mode active right away instead of waiting for a confirmation that would never come."></i></label>
+        </div>
+      </div>
+
       <div id="s2-resource-ct-none">
         <p class="s2-resource-hint">No control-type UI here. This node's downstream output and input carry the same "from CEM"/command shapes s2-rm exposes today - wire your own s2-ombc/s2-pebc/s2-frbc, or handle DDBC/PPBC yourself.</p>
       </div>
@@ -713,7 +982,7 @@
   <p><b>Transport: WebSocket</b> dials out to a CEM using the same <b>s2-cem-config</b> node <b>s2-websocket</b> uses - pick an existing one (or create a new one) to share a single CEM connection across multiple resources. <b>Transport: D-Bus</b> registers a Venus OS D-Bus service the same way the standalone <b>s2-dbus</b> node does, using an <b>s2-dbus-config</b> node - including its power-measurement relay (feed a reading to this node's input at any time, e.g. <code>{ payload: { 'Ac/Power': 1500 } }</code>, <code>{ payload: { values: 1500 } }</code>, or a <code>ModeInstruction</code>'s <code>commodityPower</code> when <code>values</code> is absent). <b>Transport: External</b> exposes a "to transport" output and accepts transport commands on this node's input instead, for wiring to anything else that speaks the transport-agnostic protocol.</p>
 
   <h3>Resource Manager tab</h3>
-  <p>The Resource Manager's identity and advertised capabilities - the same fields <b>s2-rm-config</b> exposes today, now inline on this node instead of a separate config node (a resource's identity isn't shared across resources the way a CEM connection is). Control Types and Power Meas. are shown here only for whatever the built-in Transport/Control type don't already determine: with <b>Control type: OMBC</b>, <code>OPERATION_MODE_BASED_CONTROL</code> is advertised automatically instead of showing a checkbox; with <b>Transport: D-Bus</b>, Power Meas. is set on the D-Bus config node instead (it also determines the actual D-Bus property), not here - two independent pickers for the same thing would just drift out of sync. Otherwise, <b>Provides power measurement</b> (checked by default) reveals a 3-phase-symmetric/per-phase type selector; uncheck it for a resource that genuinely provides none. (<code>NOT_CONTROLABLE</code> is a separate checkbox on the Control Type tab, since it applies regardless of Control type.)</p>
+  <p>The Resource Manager's identity and advertised capabilities - the same fields <b>s2-rm-config</b> exposes today, now inline on this node instead of a separate config node (a resource's identity isn't shared across resources the way a CEM connection is). Control Types and Power Meas. are shown here only for whatever the built-in Transport/Control type don't already determine: with <b>Control type: OMBC</b> or <b>FRBC</b>, <code>OPERATION_MODE_BASED_CONTROL</code> or <code>FILL_RATE_BASED_CONTROL</code> is advertised automatically instead of showing a checkbox; with <b>Transport: D-Bus</b>, Power Meas. is set on the D-Bus config node instead (it also determines the actual D-Bus property), not here - two independent pickers for the same thing would just drift out of sync. Otherwise, <b>Provides power measurement</b> (checked by default) reveals a 3-phase-symmetric/per-phase type selector; uncheck it for a resource that genuinely provides none. (<code>NOT_CONTROLABLE</code> is a separate checkbox on the Control Type tab, since it applies regardless of Control type.)</p>
   <p>With <b>Transport: WebSocket</b>, the Connection tab shows the <b>Resource ID</b> that identifies this resource to the CEM and is used in its URL - copy it to register the resource with your CEM, or replace it with the ID your CEM expects (2-64 letters, digits, <code>-</code>, <code>_</code> or <code>:</code>). A warning shows when it isn't a UUID, since CEMs built on s2python only accept one. Changing it after deployment makes the CEM see a new resource.</p>
   <p>Inside a subflow, the Resource ID field is shown for every transport: set it to <code>${NAME}</code> and give each subflow instance its own <code>NAME</code> property, so each instance is a separate resource. An instance where the variable isn't set shows a red <b>resource ID variable not set</b> status and does not start; a blank value gives <b>resource ID missing</b>, and a value that isn't a valid S2 ID gives <b>invalid resource ID</b>. The older <code>$(NAME)</code> form works too.</p>
   <p>Otherwise the resource ID is generated for you and not shown. A CEM tells resources apart by that ID alone, so every resource needs its own: a copied, pasted or re-imported node gets a new one automatically, while a cut-and-paste keeps it. If two deployed nodes still share an ID (e.g. from a flow made with an older version), the one that starts second shows a red <b>duplicate resource ID</b> status and does not start - copy and paste it (the copy gets a new ID), delete the original and deploy. The same happens when an <b>s2-websocket</b> already connects with this ID. A refused node is only retried when it is deployed again, so after removing the other node, change and deploy this one or do a full deploy.</p>
@@ -724,9 +993,11 @@
   <p>A <code>ModeRequest</code> means no operation mode is known yet: its payload is <code>{ message, modes }</code>, listing the configured modes as <code>{ id, index, label }</code>, and the node waits for a <code>ModeConfirmation</code> with the current one (see the <b>s2-ombc</b> help). Nodes added before this behaviour existed send <code>null</code> instead; the Control tab offers <b>Update to latest</b>.</p>
   <p><b>Default mode</b> is confirmed automatically at deploy time, so a CEM selecting OMBC gets an initial <code>OMBC.Status</code> without needing a separate Inject/Confirm node wired in for the common "always start in this mode" case. A later confirmation (from the CEM, or a manually-wired one) still overrides it as normal.</p>
   <p><b>Auto-confirm mode-switch requests (OMBC.Instruction)</b> (off by default) - <code>OMBC.Instruction</code> is the S2 message a CEM sends to ask this resource to switch to a specific operation mode. Left unchecked, this node waits for a <code>ModeConfirmation</code> from the flow before reporting the mode active (<code>OMBC.Status</code>) - your flow confirming based on real device state (e.g. after actually switching a relay) is more reliable than assuming the switch happened, so that's the recommended default. Check it only for a resource with no independent way to report its own hardware state back to the flow, so this node reports the requested mode active immediately instead of waiting for a confirmation that would never come.</p>
+  <p><b>FRBC</b> (Fill Rate Based Control) is for a resource with a storage: a battery, a hot water boiler or a heat pump buffer tank. This node then behaves like <b>s2-rm</b> + <b>s2-frbc</b> wired together, with one storage and one actuator. Pick a <b>Preset</b>, fill in the fill level range, the battery capacity or the tank volume (and for a heat pump its COP), and the power range of each operation mode. The node works out each mode's fill rate from these, without losses. <b>Custom</b> takes the unit of the fill level and the energy per unit instead. For several actuators, transitions of your own, a usage forecast or a fill level target profile, edit the JSON on the Advanced (JSON) tab, or use <b>s2-frbc</b>. For leakage, use <b>s2-frbc</b>: this node has no leakage behaviour, so a storage with <code>provides_leakage_behaviour: true</code> does not start. Once edited there, the JSON is kept as it is: the Friendly tab shows again only after you empty it.</p>
+  <p>Send the fill level to this node's input as a plain number in <code>msg.payload</code> without a <code>msg.topic</code> (state of charge in %, or the water temperature; a number with a topic is ignored with a warning), or as <code>{ topic: 'StorageStatus', payload: { fillLevel } }</code>. Instructions from the CEM come out of the downstream output as in <b>s2-frbc</b>: <code>ActuatorInstruction</code>, <code>Revoked</code>, <code>Selected</code> and <code>Deselected</code> (see the <b>s2-frbc</b> help for their payloads). Confirm an instruction once the device switched by sending its payload back with <code>msg.topic: 'ActuatorConfirmation'</code>; the CEM then gets <code>SUCCEEDED</code>. <b>Auto-confirm instructions</b> (off by default) confirms each one as soon as it is sent out, for a device with no way to report back. The other <b>s2-frbc</b> input topics (<code>UsageForecast</code>, <code>FillLevelTargetProfile</code>, <code>TimerStatus</code>) work here too.</p>
   <p><b>None</b> exposes the same "from CEM"/command input+output pair <b>s2-rm</b> has today, for wiring a dedicated control-type node instead (s2-pebc or s2-frbc, or DDBC/PPBC handled yourself).</p>
 
   <h3>Ports</h3>
-  <p>The input is always present and has two deliberate interfaces. Lower-level Resource Manager/transport messages use <code>payload.command</code>, while public convenience/control-flow messages use topics such as <code>'ModeConfirmation'</code>, <code>'PowerMeasurement'</code>, and <code>'ControlTypes'</code> with their data in <code>payload</code>. It figures out which by shape: a <code>command</code> field means "for the RM"; the topic <code>'ControlTypes'</code> is also accepted as a convenience shortcut; the older <code>'SetAvailableControlTypes'</code> topic remains an alias; anything else goes to the built-in OMBC controller, if any). With <b>Transport: External</b> and <b>Control type: None</b>, this node's ports and every message shape are identical to <b>s2-rm</b>'s.</p>
+  <p>The input is always present and has two deliberate interfaces. Lower-level Resource Manager/transport messages use <code>payload.command</code>, while public convenience/control-flow messages use topics such as <code>'ModeConfirmation'</code>, <code>'PowerMeasurement'</code>, and <code>'ControlTypes'</code> with their data in <code>payload</code>. It figures out which by shape: a <code>command</code> field means "for the RM"; the topic <code>'ControlTypes'</code> is also accepted as a convenience shortcut; the older <code>'SetAvailableControlTypes'</code> topic remains an alias; anything else goes to the built-in OMBC or FRBC controller, if any). With <b>Transport: External</b> and <b>Control type: None</b>, this node's ports and every message shape are identical to <b>s2-rm</b>'s.</p>
   <p>Among the RM commands is <code>SetAvailableControlTypes</code>, which replaces the advertised control types at runtime and re-sends <code>ResourceManagerDetails</code> to every connected CEM, without redeploying. It accepts either <code>{ command: 'SetAvailableControlTypes', availableControlTypes: [...] }</code> or the topic convenience form <code>{ topic: 'ControlTypes', payload: { isControllable: true } }</code>. The <code>isControllable</code> toggle follows the deploy-time "Include 'Not Controllable' in advertised control types" checkbox: <code>false</code> removes the configured controllable type and leaves <code>NOT_CONTROLABLE</code> only if initially enabled; <code>true</code> restores the deploy-time configured list. No <code>cemId</code> is needed.</p>
 </script>

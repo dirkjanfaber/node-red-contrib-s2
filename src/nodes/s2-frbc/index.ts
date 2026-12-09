@@ -20,7 +20,7 @@ interface S2FrbcNodeConfig extends NodeConfig {
  *   [s2-rm output 2 (from CEM)] -> [s2-frbc input]
  *   [your flow]                 -> [s2-frbc input]   (topics below)
  *   [s2-frbc output 1] -> downstream flow (ActuatorInstruction, Selected, Deselected)
- *   [s2-frbc output 2] -> [s2-rm input]  (SystemDescription / UpdateStatus / InstructionStatus commands)
+ *   [s2-frbc output 2] -> [s2-rm input]  (SystemDescription / UpdateStatus / InstructionStatus / PowerMeasurement commands)
  *
  * Input from the flow ({ topic, payload, cemId? }):
  *   StorageStatus          { fillLevel }
@@ -28,6 +28,7 @@ interface S2FrbcNodeConfig extends NodeConfig {
  *   UsageForecast          { startTime?, elements } | { revoke: true }
  *   FillLevelTargetProfile { startTime?, elements } | { revoke: true }
  *   TimerStatus            { actuator, timerId, finishedAt }
+ *   PowerMeasurement       { values } | { commodityPower }   (as s2-ombc)
  *
  * Output port 1:
  *   { topic: 'ActuatorInstruction', payload: { instructionId, actuatorId, actuatorLabel, actuatorIndex,

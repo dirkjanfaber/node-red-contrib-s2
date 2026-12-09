@@ -185,6 +185,22 @@ describe('PowerMeasurementCache - 3_PHASE_SYMMETRIC', () => {
     expect(update?.raw).toMatchObject({ 'Ac/Power': 90 })
   })
 
+  it('accepts the native S2 shape under values too, as s2-ombc does', () => {
+    const cache = new PowerMeasurementCache('3_PHASE_SYMMETRIC')
+    const update = cache.update({ values: [{ commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC', value: 1500 }] })
+    expect(update?.raw).toEqual({ 'Ac/Power': 1500, 'Ac/L1/Power': 500, 'Ac/L2/Power': 500, 'Ac/L3/Power': 500 })
+    expect(update?.warning).toBeUndefined()
+  })
+
+  it.each([
+    ['3_PHASE_SYMMETRIC', 3, 1, { values: [{ commodity_quantity: 'ELECTRIC.POWER.L4', value: 1 }] }, 'values has no entry for the configured power measurement (ELECTRIC.POWER.3_PHASE_SYMMETRIC)'],
+    ['L1_L2_L3', 1, 2, { commodityPower: [{ commodity_quantity: 'ELECTRIC.POWER.L1', value: 1 }] }, 'commodityPower has no entry for the configured power measurement (ELECTRIC.POWER.L2)'],
+    ['L1_L2_L3', 3, 1, { values: [{ commodity_quantity: 'ELECTRIC.POWER.L1', value: 1 }, null] }, 'values must be a non-empty array of { commodity_quantity, value } entries']
+  ])('warns about S2 entries it cannot use (%s, %i phases, wired to L%i)', (measurementType, nrOfPhases, phaseSetting, payload, warning) => {
+    const update = new PowerMeasurementCache(measurementType, nrOfPhases, phaseSetting).update(payload)
+    expect(update).toEqual({ raw: {}, s2Values: null, warning })
+  })
+
   it('a scalar commodityPower (not the native array-of-objects shape) is rejected with a warning, not silently written', () => {
     const cache = new PowerMeasurementCache('3_PHASE_SYMMETRIC', 3)
     const update = cache.update({ commodityPower: 1500 })

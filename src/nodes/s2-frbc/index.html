@@ -68,6 +68,8 @@
     <dd>For a timer your flow manages itself. <code>finishedAt</code> as ISO 8601 or ms since the epoch.</dd>
     <dt>cemId <span class="property-type">string</span></dt>
     <dd>Optional on all of the above. Defaults to the one CEM with FRBC selected; required when there are several (a fill level is still stored then). When no CEM has FRBC selected the input is only stored.</dd>
+    <dt>PowerMeasurement <span class="property-type">{ values } | { commodityPower }</span></dt>
+    <dd>Sent to the CEM as <code>PowerMeasurement</code>, in the same shapes as <b>s2-ombc</b> accepts. <code>cemId</code> works as above; when no CEM has FRBC selected the reading is dropped.</dd>
   </dl>
   <p>Any other topic is ignored with a warning. Stored state the configuration no longer covers (a removed actuator, mode or timer, or a profile the storage no longer provides) is dropped when the node starts. After a partial deploy the node asks <b>s2-rm</b> what each connected CEM has selected now. A CEM with FRBC selected gets the system description again. For a CEM that selected another control type meanwhile, the instructions still open are reported <code>ABORTED</code> and the flow gets <code>Deselected</code>.</p>
 
@@ -98,7 +100,7 @@
     <li>To s2-rm
       <dl class="message-properties">
         <dt>payload <span class="property-type">object</span></dt>
-        <dd><code>SystemDescription</code>, <code>UpdateStatus</code> and <code>InstructionStatus</code> commands. Wire to s2-rm's input.</dd>
+        <dd><code>SystemDescription</code>, <code>UpdateStatus</code>, <code>InstructionStatus</code> and <code>PowerMeasurement</code> commands. Wire to s2-rm's input.</dd>
       </dl>
     </li>
   </ol>

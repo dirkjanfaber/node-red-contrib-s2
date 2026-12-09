@@ -1,4 +1,7 @@
 import { EventEmitter } from 'events'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { runInNewContext } from 'vm'
 import { MessageType, serialize } from '../../src/lib/s2/messages'
 import registerNode from '../../src/nodes/s2-resource/index'
 import { S2WebSocketTransport } from '../../src/lib/transport/websocket'
@@ -919,6 +922,195 @@ describe('s2-resource - Control type: OMBC', () => {
       return payload?.message?.message_type === MessageType.OMBC_STATUS
     })
     expect(status).toBeDefined()
+  })
+})
+
+describe('s2-resource - Control type: FRBC', () => {
+  const ACTUATOR = '5f0c3a62-8d1e-4b7a-9c35-2e6f1a7b8c90'
+  const CHARGE = '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
+  const IDLE = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
+
+  // What the dialog's Friendly form saves for a 10 kWh battery, from the shipped editor script.
+  function batterySystemDescription (): string {
+    const window: Record<string, unknown> = {}
+    runInNewContext(readFileSync(join(__dirname, '../../resources/s2-frbc-editor.js'), 'utf8'), { window })
+    const editor = window.__s2FrbcEditor as { systemDescription: (form: unknown) => unknown }
+    return JSON.stringify(editor.systemDescription({
+      preset: 'battery',
+      actuatorId: ACTUATOR,
+      unit: '%',
+      min: 0,
+      max: 100,
+      size: 10,
+      cop: null,
+      minOn: 0,
+      minOff: 0,
+      modes: [
+        { id: CHARGE, label: 'Charge', from: 0, to: 3000 },
+        { id: IDLE, label: 'Idle', from: 0, to: 0 },
+        { id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479', label: 'Discharge', from: -3000, to: 0 }
+      ]
+    }))
+  }
+
+  function setupFrbc (config: Record<string, unknown> = {}) {
+    const result = setupNode({ transport: 'external', controlType: 'frbc', controlTypes: 'FILL_RATE_BASED_CONTROL', frbcSystemDescription: batterySystemDescription(), ...config })
+    const { handlers, node } = result
+    const fromCem = (message: Record<string, unknown>): void => {
+      handlers.input({ payload: { command: 'Message', cemId: 'cem-1', message: serialize(message) } }, jest.fn(), jest.fn())
+    }
+    handlers.input({ payload: { command: 'Connect', cemId: 'cem-1', keepAliveInterval: 0 } }, jest.fn(), jest.fn())
+    fromCem({ message_type: MessageType.HANDSHAKE_RESPONSE, message_id: 'hr1', selected_protocol_version: '0.0.2-beta' })
+    fromCem({ message_type: MessageType.SELECT_CONTROL_TYPE, message_id: 'sct1', control_type: 'FILL_RATE_BASED_CONTROL' })
+    const instruct = (): void => fromCem({
+      message_type: MessageType.FRBC_INSTRUCTION,
+      message_id: 'msg-1',
+      id: 'instr-1',
+      actuator_id: ACTUATOR,
+      operation_mode: CHARGE,
+      operation_mode_factor: 0.5,
+      execution_time: new Date(Date.now() - 1000).toISOString(),
+      abnormal_condition: false
+    })
+    // S2 messages sent to the CEM, in order.
+    const toCem = (): Array<Record<string, unknown>> => outputAt(node, 0)
+      .map((m) => (m as { payload?: { message?: Record<string, unknown> } }).payload?.message)
+      .filter((m): m is Record<string, unknown> => !!m)
+    const toCemOfType = (type: string): Array<Record<string, unknown>> => toCem().filter(m => m.message_type === type)
+    return { ...result, instruct, toCemOfType }
+  }
+
+  it('sends the configured FRBC.SystemDescription once the CEM selects FRBC, and tells the flow', () => {
+    const { node, toCemOfType } = setupFrbc()
+
+    const [sysDesc] = toCemOfType(MessageType.FRBC_SYSTEM_DESCRIPTION) as Array<{ actuators: Array<{ id: string }> }>
+    expect(sysDesc.actuators[0].id).toBe(ACTUATOR)
+    expect(outputAt(node, 1)).toEqual([{ topic: 'Selected', payload: { controlType: 'FILL_RATE_BASED_CONTROL' }, cemId: 'cem-1' }])
+  })
+
+  it('takes a bare number without a topic as the fill level', () => {
+    const { handlers, toCemOfType } = setupFrbc()
+    const done = jest.fn()
+
+    handlers.input({ payload: 42 }, jest.fn(), done)
+    handlers.input({ topic: '', payload: 43 }, jest.fn(), jest.fn())
+
+    expect(done).toHaveBeenCalledWith()
+    expect(toCemOfType(MessageType.FRBC_STORAGE_STATUS).map(m => m.present_fill_level)).toEqual([42, 43])
+  })
+
+  it('warns about a number that has a topic, instead of dropping it silently', () => {
+    const { node, handlers, toCemOfType } = setupFrbc()
+    const done = jest.fn()
+
+    handlers.input({ topic: 'boiler/temperature', payload: 42 }, jest.fn(), done)
+
+    expect(done).toHaveBeenCalledWith()
+    expect(node.warn).toHaveBeenCalledWith(expect.stringContaining('Ignored number 42 with msg.topic "boiler/temperature"'))
+    expect(toCemOfType(MessageType.FRBC_STORAGE_STATUS)).toEqual([])
+  })
+
+  it('takes topic StorageStatus with { fillLevel }, as s2-frbc does', () => {
+    const { handlers, toCemOfType } = setupFrbc()
+
+    handlers.input({ topic: 'StorageStatus', payload: { fillLevel: 55 } }, jest.fn(), jest.fn())
+
+    expect(toCemOfType(MessageType.FRBC_STORAGE_STATUS).map(m => m.present_fill_level)).toEqual([55])
+  })
+
+  it('emits an ActuatorInstruction downstream and waits for the flow to confirm it', () => {
+    const { node, handlers, instruct, toCemOfType } = setupFrbc()
+    ;(node.send as jest.Mock).mockClear()
+
+    instruct()
+
+    const [instruction] = outputAt(node, 1) as Array<{ topic: string, payload: Record<string, unknown>, cemId: string }>
+    expect(instruction.topic).toBe('ActuatorInstruction')
+    expect(instruction.payload).toMatchObject({ instructionId: 'instr-1', actuatorId: ACTUATOR, operationModeId: CHARGE, operationModeLabel: 'Charge', factor: 0.5, values: 1500 })
+    expect(toCemOfType(MessageType.FRBC_ACTUATOR_STATUS)).toEqual([])
+
+    handlers.input({ topic: 'ActuatorConfirmation', payload: instruction.payload, cemId: 'cem-1' }, jest.fn(), jest.fn())
+
+    expect(toCemOfType(MessageType.FRBC_ACTUATOR_STATUS)).toEqual([expect.objectContaining({ actuator_id: ACTUATOR, active_operation_mode_id: CHARGE, operation_mode_factor: 0.5 })])
+    expect(toCemOfType(MessageType.INSTRUCTION_STATUS_UPDATE).map(m => m.status_type)).toContain('SUCCEEDED')
+  })
+
+  it('confirms the instruction itself with frbcAutoConfirmInstructions', () => {
+    const { instruct, toCemOfType } = setupFrbc({ frbcAutoConfirmInstructions: true })
+
+    instruct()
+
+    expect(toCemOfType(MessageType.FRBC_ACTUATOR_STATUS)).toEqual([expect.objectContaining({ active_operation_mode_id: CHARGE })])
+    expect(toCemOfType(MessageType.INSTRUCTION_STATUS_UPDATE).map(m => m.status_type)).toContain('SUCCEEDED')
+  })
+
+  it('does not take OMBC\'s autoConfirmInstructions for its own', () => {
+    const { instruct, toCemOfType } = setupFrbc({ autoConfirmInstructions: true })
+
+    instruct()
+
+    expect(toCemOfType(MessageType.FRBC_ACTUATOR_STATUS)).toEqual([])
+  })
+
+  it('sends topic PowerMeasurement to the CEM, as built-in OMBC does', () => {
+    const { node, handlers, toCemOfType } = setupFrbc()
+    const done = jest.fn()
+
+    handlers.input({ topic: 'PowerMeasurement', payload: { values: 1500 } }, jest.fn(), done)
+
+    expect(done).toHaveBeenCalledWith()
+    expect(node.warn).not.toHaveBeenCalled()
+    expect(toCemOfType(MessageType.POWER_MEASUREMENT).map(m => m.values)).toEqual([[{ commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC', value: 1500 }]])
+  })
+
+  it('routes an ActuatorInstruction payload wired back as confirmation to FRBC, not to the D-Bus power measurement', () => {
+    const { handlers } = setupFrbc({ transport: 'dbus' })
+
+    handlers.input({
+      topic: 'ActuatorConfirmation',
+      payload: { actuatorId: ACTUATOR, operationModeId: IDLE, factor: 1, commodityPower: [{ commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC', value: 0 }], values: 0 }
+    }, jest.fn(), jest.fn())
+
+    expect(mockDbusTransport.setMeasurementValues).not.toHaveBeenCalled()
+  })
+
+  it('sends topic PowerMeasurement over D-Bus in the shapes built-in OMBC takes, and sets it on D-Bus', () => {
+    const { node, handlers } = setupNode({ transport: 'dbus', controlType: 'frbc', controlTypes: 'FILL_RATE_BASED_CONTROL', frbcSystemDescription: batterySystemDescription() })
+    mockDbusTransport.emit('connect', 'dbus-cem-1', 300)
+    mockDbusTransport.emit('message', 'dbus-cem-1', serialize({ message_type: MessageType.HANDSHAKE_RESPONSE, message_id: 'hr1', selected_protocol_version: '0.0.2-beta' }))
+    mockDbusTransport.emit('message', 'dbus-cem-1', serialize({ message_type: MessageType.SELECT_CONTROL_TYPE, message_id: 'sct1', control_type: 'FILL_RATE_BASED_CONTROL' }))
+    const done = jest.fn()
+
+    handlers.input({ topic: 'PowerMeasurement', payload: { values: [{ commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC', value: 1500 }] } }, jest.fn(), done)
+    handlers.input({ topic: 'PowerMeasurement', payload: { values: 1200 } }, jest.fn(), jest.fn())
+
+    expect(done).toHaveBeenCalledWith()
+    expect(node.warn).not.toHaveBeenCalled()
+    const sent = (mockDbusTransport.send as jest.Mock).mock.calls
+      .map((call: unknown[]) => JSON.parse(call[0] as string) as { message_type: string, values?: unknown })
+      .filter(m => m.message_type === MessageType.POWER_MEASUREMENT)
+    expect(sent.map(m => m.values)).toEqual([1500, 1200].map(value => [{ commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC', value }]))
+    expect((mockDbusTransport.setMeasurementValues as jest.Mock).mock.calls.map((call: unknown[]) => (call[0] as Record<string, number>)['Ac/Power'])).toEqual([1500, 1200])
+  })
+
+  it('still caches a power reading for D-Bus', () => {
+    const { handlers } = setupFrbc({ transport: 'dbus' })
+
+    handlers.input({ payload: { values: 1500 } }, jest.fn(), jest.fn())
+
+    expect(mockDbusTransport.setMeasurementValues).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['is missing, as on a node saved before FRBC was built in', undefined, 'not configured'],
+    ['is not JSON', '{', 'invalid JSON'],
+    ['is not a valid system description', '{"actuators":[],"storage":{}}', 'System description']
+  ])('refuses to start when the system description %s', (_name, frbcSystemDescription, expected) => {
+    const { node, handlers } = setupNode({ transport: 'external', controlType: 'frbc', frbcSystemDescription })
+
+    expect(node.error).toHaveBeenCalledWith(expect.stringContaining(expected))
+    expect(node.status).toHaveBeenLastCalledWith({ fill: 'red', shape: 'dot', text: 'invalid FRBC config' })
+    expect(handlers.input).toBeUndefined()
   })
 })
 

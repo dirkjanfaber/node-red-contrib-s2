@@ -15,6 +15,7 @@ import {
   makeFRBCSystemDescription,
   makeFRBCUsageForecast
 } from './messages'
+import { OMBCController } from './ombc-controller'
 import { validateS2Message } from './schema-validation'
 
 type NumberRange = { start_of_range: number, end_of_range: number }
@@ -62,7 +63,7 @@ const DEVICE_STATE_KEY = 's2FrbcState'
 const OPEN_INSTRUCTIONS_KEY = 's2FrbcOpenInstructions'
 // Bounds openInstructions when a CEM keeps instructing without the flow ever confirming.
 const MAX_OPEN_INSTRUCTIONS = 50
-const FLOW_TOPICS = ['StorageStatus', 'ActuatorConfirmation', 'UsageForecast', 'FillLevelTargetProfile', 'TimerStatus']
+export const FLOW_TOPICS = ['StorageStatus', 'ActuatorConfirmation', 'UsageForecast', 'FillLevelTargetProfile', 'TimerStatus']
 
 function label (item: { id: string, diagnostic_label?: string }): string {
   return item.diagnostic_label || item.id
@@ -259,6 +260,10 @@ export interface FRBCControllerOptions {
   onWarn: (message: string) => void
   getContextValue: (key: string) => unknown
   setContextValue: (key: string, value: unknown) => void
+  /** Confirm every emitted ActuatorInstruction right away, as if the flow sent an
+   * ActuatorConfirmation for it. For a device that can't report its own state; a flow that
+   * confirms what the hardware really did should leave this off. Defaults to false. */
+  autoConfirmInstructions?: boolean
 }
 
 /**
@@ -606,6 +611,9 @@ export class FRBCController {
       cemId,
       rawS2Message: instr
     })
+    if (this.opts.autoConfirmInstructions) {
+      this.handleActuatorConfirmation({ actuator: actuator.id, operationMode: mode.id, factor }, () => [cemId])
+    }
   }
 
   // s2-rm already answers a revoke for an instruction it still holds (execution_time not reached).
@@ -790,6 +798,18 @@ export class FRBCController {
       return
     }
 
+    if (topic === 'PowerMeasurement') {
+      try {
+        const values = OMBCController.toPowerMeasurementValues(payload, undefined, this.opts.onWarn)
+        for (const cemId of this.targetCemIds(msg.cemId)) this.opts.onSendCommand({ payload: { command: 'PowerMeasurement', cemId, values } })
+      } catch (err) {
+        done(err as Error)
+        return
+      }
+      done()
+      return
+    }
+
     if (topic && FLOW_TOPICS.includes(topic)) {
       try {
         const targets = (): string[] => this.targetCemIds(msg.cemId)
@@ -818,7 +838,7 @@ export class FRBCController {
       case undefined:
         // Not an S2 message from s2-rm and not one of the flow topics - most likely a topic typo,
         // or an ActuatorInstruction wired back without setting msg.topic to ActuatorConfirmation.
-        this.opts.onWarn(`Ignored input with msg.topic ${topic === undefined ? '(none)' : `"${String(topic)}"`}: expected one of ${FLOW_TOPICS.join(', ')}${topic === 'ActuatorInstruction' ? ' - to confirm an instruction, send its payload with msg.topic "ActuatorConfirmation"' : ''}`)
+        this.opts.onWarn(`Ignored input with msg.topic ${topic === undefined ? '(none)' : `"${String(topic)}"`}: expected one of ${FLOW_TOPICS.join(', ')}, PowerMeasurement${topic === 'ActuatorInstruction' ? ' - to confirm an instruction, send its payload with msg.topic "ActuatorConfirmation"' : ''}`)
         break
       default:
         // Other control types' instructions and other CEM messages: not ours, ignore silently.

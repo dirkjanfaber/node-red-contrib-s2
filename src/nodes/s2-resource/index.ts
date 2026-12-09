@@ -2,6 +2,7 @@ import { NodeRedApp, NodeConfig, NodeRedNode, NodeMessage, NodeRedStatus } from 
 import { S2CemConfigNode, S2DbusConfigNode } from '../../types/config-nodes'
 import { S2ResourceManager } from '../../lib/s2/resource-manager'
 import { OMBCController, DESCRIBED_MODE_REQUEST_SINCE } from '../../lib/s2/ombc-controller'
+import { FRBCConfig, FRBCController, FLOW_TOPICS, parseFRBCConfig, validateFRBCConfig } from '../../lib/s2/frbc-controller'
 import { versionAtLeast } from '../../lib/s2/behaviour-version'
 import { S2WebSocketTransport } from '../../lib/transport/websocket'
 import { S2DbusTransport } from '../../lib/transport/dbus'
@@ -13,7 +14,7 @@ import { publishToDebugSidebar, parseForDebugSidebar } from '../../lib/node-red-
 const KNOWN_DBUS_DEVICE_TYPES = ['acload', 'heatpump']
 
 type Transport = 'websocket' | 'dbus' | 'external'
-type ControlTypeSetting = 'ombc' | 'none'
+type ControlTypeSetting = 'ombc' | 'frbc' | 'none'
 
 interface S2ResourceConfig extends NodeConfig {
   rmName: string
@@ -39,6 +40,9 @@ interface S2ResourceConfig extends NodeConfig {
   systemDescription?: string
   defaultOperationModeId?: string
   autoConfirmInstructions?: boolean
+  /** FRBC.SystemDescription as JSON, like s2-frbc-config's. Absent on nodes saved before FRBC was built in. */
+  frbcSystemDescription?: string
+  frbcAutoConfirmInstructions?: boolean
   /** Release whose behaviour this node has - see behaviour-version.ts. Absent on nodes deployed before. */
   version?: string
 }
@@ -47,8 +51,8 @@ interface S2ResourceConfig extends NodeConfig {
  * s2-resource node - composite S2 Resource Manager
  *
  * Combines s2-rm's session state machine, a built-in transport (WebSocket,
- * D-Bus, or none for external wiring), and a built-in control type (OMBC, or
- * none for external wiring) behind one tabbed edit dialog. See
+ * D-Bus, or none for external wiring), and a built-in control type (OMBC, FRBC,
+ * or none for external wiring) behind one tabbed edit dialog. See
  * openspec/changes/2026-09-07-s2-resource-composite-node.
  *
  * The D-Bus transport reproduces s2-dbus's core session contract
@@ -60,17 +64,19 @@ interface S2ResourceConfig extends NodeConfig {
  *   Input (always 1): commands from an external transport and/or external
  *     control-type node, in the exact shapes s2-rm's single input accepts
  *     today, PLUS ModeConfirmation messages for a built-in OMBC control type
- *     (matching s2-ombc's input contract), PLUS - when Transport: D-Bus - a
+ *     (matching s2-ombc's input contract) or the flow topics of a built-in FRBC
+ *     control type (matching s2-frbc's, and a bare number as the fill level), PLUS - when Transport: D-Bus - a
  *     power-measurement value update at any time (e.g. `{ payload: { 'Ac/Power': 1500 } }` or
  *     `{ payload: { values: 1500 } }`, matching s2-dbus's own input contract). Messages with a `command` field always go
  *     to the RM; a recognized measurement-value update is cached (and relayed if active);
- *     everything else goes to the built-in OMBC controller, if any.
+ *     everything else goes to the built-in OMBC or FRBC controller, if any.
  *   Output "to transport" (present only when Transport: External): identical
  *     to s2-rm's port 1.
  *   Output "downstream" (always present, last output): raw "from CEM"
  *     messages (identical to s2-rm's port 2) when Control type: None, or
  *     resolved OMBC instructions (identical to s2-ombc's port 1) when
- *     Control type: OMBC.
+ *     Control type: OMBC, or FRBC ones (identical to s2-frbc's port 1) when
+ *     Control type: FRBC.
  *
  * With Transport: External and Control type: None, this is an exact drop-in
  * replacement for s2-rm (1 input, 2 outputs, identical message shapes).
@@ -103,7 +109,8 @@ export = function (RED: NodeRedApp): void {
     const transportMode: Transport = config.transport || 'dbus'
     const isWebSocketTransport = transportMode === 'websocket'
     const isDbusTransport = transportMode === 'dbus'
-    const isOmbcBuiltIn = config.controlType !== 'none'
+    const isFrbcBuiltIn = config.controlType === 'frbc'
+    const isOmbcBuiltIn = config.controlType !== 'none' && !isFrbcBuiltIn
 
     // Resolved early (rather than inside the Transport: D-Bus setup block below) because its
     // measurementType is also the RM's advertised power-measurement capability when Transport:
@@ -136,6 +143,24 @@ export = function (RED: NodeRedApp): void {
       node.error(`s2-resource: ${problem.message}`)
       node.status({ fill: 'red', shape: 'dot', text: problem.status })
       return
+    }
+
+    // Checked before anything starts, like s2-frbc: an RM advertising FRBC without a system
+    // description to send would leave the CEM waiting for one.
+    let frbcConfig: FRBCConfig | undefined
+    if (isFrbcBuiltIn) {
+      let frbcProblems: string[]
+      try {
+        frbcConfig = parseFRBCConfig(config.frbcSystemDescription, '')
+        frbcProblems = validateFRBCConfig(frbcConfig)
+      } catch (err) {
+        frbcProblems = [(err as Error).message]
+      }
+      if (frbcProblems.length > 0) {
+        node.error(`s2-resource: invalid FRBC configuration: ${frbcProblems.join('; ')}`)
+        node.status({ fill: 'red', shape: 'dot', text: 'invalid FRBC config' })
+        return
+      }
     }
 
     // A CEM tells resources apart by resource_id only, so a second node with the same ID (e.g. a
@@ -241,9 +266,9 @@ export = function (RED: NodeRedApp): void {
       }
     }
 
-    // -- built-in OMBC control type (Control type: OMBC) --
+    // -- built-in control type (Control type: OMBC or FRBC) --
 
-    let ombcController: OMBCController | undefined
+    let controller: OMBCController | FRBCController | undefined
 
     // The connection (RM and transport) and the built-in control type each have a status. Shown
     // together, so e.g. "Confirmed: Off" can't hide whether a CEM is connected at all. The colour
@@ -310,8 +335,8 @@ export = function (RED: NodeRedApp): void {
       },
       onEmitToCem: (msg) => {
         if (!msg) return
-        if (ombcController) {
-          ombcController.handleInput(msg, () => {})
+        if (controller) {
+          controller.handleInput(msg, () => {})
         } else {
           sendDownstream(msg)
         }
@@ -349,7 +374,7 @@ export = function (RED: NodeRedApp): void {
           node.error('Invalid OMBC System Description JSON: ' + (e as Error).message)
         }
       }
-      ombcController = new OMBCController({
+      controller = new OMBCController({
         systemDescription,
         powerMeasurement: isDbusTransport && dbusConfig
           ? { measurementType: dbusConfig.measurementType, nrOfPhases: dbusConfig.nrOfPhases, phaseSetting: dbusConfig.phaseSetting }
@@ -375,10 +400,25 @@ export = function (RED: NodeRedApp): void {
       // having to wire a separate Inject/Confirm node for the common case of "always start
       // in this mode".
       if (config.defaultOperationModeId) {
-        ombcController.handleInput({ payload: { confirmedOperationModeId: config.defaultOperationModeId } }, (err?: Error) => {
+        controller.handleInput({ payload: { confirmedOperationModeId: config.defaultOperationModeId } }, (err?: Error) => {
           if (err) node.error(`s2-resource: default mode: ${err.message}`)
         })
       }
+    }
+
+    if (frbcConfig) {
+      controller = new FRBCController({
+        config: frbcConfig,
+        onEmitInstruction: (msg) => sendDownstream(msg),
+        onSendCommand: (msg) => rm.handleInput(msg, () => {}),
+        onStatus: (status) => setControlTypeStatus(status),
+        onWarn: (message) => node.warn(`[s2-resource] ${message}`),
+        getContextValue: (key) => node.context().get(key),
+        setContextValue: (key, value) => node.context().set(key, value),
+        // Off unless asked for, for the same reason as OMBC's above.
+        autoConfirmInstructions: config.frbcAutoConfirmInstructions === true
+      })
+      controlTypeConstructed = true
     }
 
     if (isWebSocketTransport) {
@@ -509,30 +549,33 @@ export = function (RED: NodeRedApp): void {
       const routedPayload = routedMsg.payload as Record<string, unknown> | undefined
       const hasCommand = !!(routedPayload && routedPayload.command)
       const isModeConfirmation = !!(
-        ombcController && payloadObj &&
+        isOmbcBuiltIn && payloadObj &&
         (msg.topic === 'ModeConfirmation' ||
           'confirmedOperationModeId' in payloadObj ||
           'confirmedOperationModeIndex' in payloadObj ||
           'confirmedOperationModeLabel' in payloadObj)
       )
+      // An ActuatorInstruction wired back as ActuatorConfirmation carries commodityPower and values
+      // too: like a ModeConfirmation, it is not a power reading.
+      const isFrbcFlowInput = isFrbcBuiltIn && FLOW_TOPICS.includes(msg.topic as string)
 
       // A `command: 'PowerMeasurement'` (native S2 values: PowerMeasurementValue[]) or a topic
       // `PowerMeasurement` message already gets its S2 relay below (via rm.handleInput/
-      // ombcController, which applies the configured phase shape) - the cache update here only
+      // controller, which applies the configured phase shape) - the cache update here only
       // needs to expose the raw values as D-Bus BusItems, not relay them to the CEM a second time.
       const isPowerMeasurementCommand = !!(routedPayload && routedPayload.command === 'PowerMeasurement')
-      const isOmbcPowerMeasurement = !!ombcController && msg.topic === 'PowerMeasurement'
+      const isOmbcPowerMeasurement = isOmbcBuiltIn && msg.topic === 'PowerMeasurement'
       const relayedElsewhere = isPowerMeasurementCommand || isOmbcPowerMeasurement
 
-      if (!isModeConfirmation && measurementCache && payloadObj && (!hasCommand || isPowerMeasurementCommand)) {
-        // command: 'PowerMeasurement' carries native S2 values (PowerMeasurementValue[]), the same
-        // shape PowerMeasurementCache accepts as `commodityPower`, not its `values` convenience shape.
+      if (!isModeConfirmation && !isFrbcFlowInput && measurementCache && payloadObj && (!hasCommand || isPowerMeasurementCommand)) {
+        // command: 'PowerMeasurement' carries native S2 values (PowerMeasurementValue[]) only: as
+        // `commodityPower`, the cache does not read a malformed one as the friendly `values` shape.
         const cacheInput = isPowerMeasurementCommand
           ? { commodityPower: (routedPayload as { values?: unknown }).values }
           : payloadObj
         const update = measurementCache.update(cacheInput)
         if (update) {
-          // When the message is also relayed below (rm/ombcController), that path runs its own
+          // When the message is also relayed below (rm/controller), that path runs its own
           // native S2 validation and warns accordingly - surfacing the cache's warning too would
           // be redundant at best (duplicate warning) and misleading at worst (worded for the
           // cache's own `values`/`commodityPower` shapes, not the native command's).
@@ -546,10 +589,18 @@ export = function (RED: NodeRedApp): void {
         }
       }
 
-      if (hasCommand || !ombcController) {
+      if (hasCommand || !controller) {
         rm.handleInput(routedMsg, done)
+      } else if (isFrbcBuiltIn && typeof msg.payload === 'number' && !msg.topic) {
+        // Shortcut: a bare number is the fill level.
+        controller.handleInput({ ...msg, topic: 'StorageStatus', payload: { fillLevel: msg.payload } }, done)
+      } else if (isFrbcBuiltIn && typeof msg.payload === 'number') {
+        // The controller would drop it without a word, and a topic is easily set by accident (an
+        // MQTT or Inject node sets one).
+        node.warn(`[s2-resource] Ignored number ${msg.payload} with msg.topic "${String(msg.topic)}": send the fill level without a topic, or as msg.topic "StorageStatus" with payload { fillLevel }`)
+        done()
       } else {
-        ombcController.handleInput(msg, done)
+        controller.handleInput(msg, done)
       }
     })
 

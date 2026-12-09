@@ -343,6 +343,18 @@ describe('s2-common - validationGate', () => {
     expect(err.shown).toBe(false)
   })
 
+  it('hides the error box for a failed check that names no errors', () => {
+    const { ok, err, checks, gate } = setup()
+    gate.schedule()
+    jest.advanceTimersByTime(400)
+    checks[0]({ valid: false, errors: ['bad'] })
+    gate.schedule()
+    jest.advanceTimersByTime(400)
+    checks[1]({ valid: false, errors: [] })
+    expect(ok.disabled).toBe(true)
+    expect(err.shown).toBe(false)
+  })
+
   it.each([
     ['a newer check', (gate: Gate) => { gate.schedule(); jest.advanceTimersByTime(400) }],
     ['pass()', (gate: Gate) => gate.pass()]
