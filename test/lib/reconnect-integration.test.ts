@@ -8,6 +8,8 @@
  * testing real async timing.
  */
 
+import { AddressInfo } from 'net'
+import { WebSocketServer } from 'ws'
 import { S2WebSocketTransport } from '../../src/lib/transport/websocket'
 import { S2CemSimulator } from '../../src/lib/s2/cem-simulator'
 import { makeHandshake } from '../../src/lib/s2/messages'
@@ -55,23 +57,28 @@ describe('S2WebSocketTransport - integration (real server)', () => {
     await opened
   })
 
-  it('reconnects after the CEM restarts', async () => {
-    cem = await startCem()
-    transport = makeTransport(port)
+  it('reconnects after the server drops the connection and keeps listening', async () => {
+    // The simulator can't drop a connection and keep listening, so this one uses a bare server
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await new Promise<void>(resolve => wss.once('listening', resolve))
+    transport = makeTransport((wss.address() as AddressInfo).port)
+    try {
+      let openCount = 0
+      transport.on('open', () => { openCount++ })
 
-    let openCount = 0
-    transport.on('open', () => { openCount++ })
+      const firstOpen = new Promise<void>(resolve => transport.once('open', resolve))
+      transport.connect()
+      await firstOpen
 
-    const firstOpen = new Promise<void>(resolve => transport.once('open', resolve))
-    transport.connect()
-    await firstOpen
+      wss.clients.forEach(c => c.terminate())
 
-    // Restart the CEM: the connection drops and the port is back soon
-    await cem.stop()
-    await cem.start()
-
-    await wait(WAIT_MS)
-    expect(openCount).toBeGreaterThanOrEqual(2)
+      await wait(WAIT_MS)
+      expect(openCount).toBeGreaterThanOrEqual(2)
+    } finally {
+      transport.disconnect()
+      wss.clients.forEach(c => c.terminate())
+      await new Promise<void>(resolve => wss.close(() => resolve()))
+    }
   })
 
   it('retries until the server becomes available', async () => {
