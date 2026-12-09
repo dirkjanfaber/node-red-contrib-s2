@@ -198,6 +198,7 @@ window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) 
   const $code = $section.find('.s2-connect-code')
   const $pair = $section.find('.s2-connect-pair')
   const apiUrl = (RED.settings.apiRootUrl || '') + 's2/s2-connect/'
+  let pairing = false
 
   function cem () {
     const config = RED.nodes.node($(cemSelect).val())
@@ -211,14 +212,20 @@ window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) 
   function refresh () {
     const config = cem()
     $section.toggle(!!config)
-    if (!config) return
+    // A Pair in progress shows its own result
+    if (!config || pairing) return
+    const id = rm().id
     $state.text('Not paired')
-    $.getJSON(apiUrl + 'pairing/' + encodeURIComponent(rm().id)).done(function (pairing) {
-      if (pairing.server && pairing.pairingUrl === config.pairingUrl) showPaired(pairing.server)
+    $.getJSON(apiUrl + 'pairing/' + encodeURIComponent(id)).done(function (found) {
+      // An answer for a resource ID or CEM that has changed since is not this node's pairing
+      const now = cem()
+      if (pairing || rm().id !== id || !now || now.pairingUrl !== config.pairingUrl) return
+      if (found.server && found.pairingUrl === config.pairingUrl) showPaired(found.server)
     })
   }
 
   $pair.on('click', function () {
+    pairing = true
     $state.text('Pairing...')
     $pair.prop('disabled', true)
     $.ajax({
@@ -232,6 +239,7 @@ window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) 
     }).fail(function (xhr) {
       $state.text('Pairing failed: ' + ((xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText))
     }).always(function () {
+      pairing = false
       $pair.prop('disabled', false)
     })
   })

@@ -12,6 +12,7 @@ import { createHmac, X509Certificate } from 'crypto'
 import { WebSocketServer } from 'ws'
 import { pair, initiateSession, NotPairedError, Pairing } from '../../src/lib/s2-connect/client'
 import { PairingStore } from '../../src/lib/s2-connect/store'
+import * as httpsClient from '../../src/lib/s2-connect/https'
 import { requestJson } from '../../src/lib/s2-connect/https'
 import { registerPairingApi, S2ConnectSessions } from '../../src/lib/s2-connect/node-red'
 import { S2WebSocketTransport } from '../../src/lib/transport/websocket'
@@ -62,6 +63,8 @@ interface MockCemOptions {
   refusePairing?: { status: number, body: unknown }
   /** Let the pairing attempt expire before requestConnectionDetails. */
   expireAttempt?: boolean
+  /** initiateSession answers without a new access token. */
+  noNewToken?: boolean
   certificate?: { key: string, cert: string }
   deployment?: 'LAN' | 'WAN'
 }
@@ -76,7 +79,7 @@ interface MockCem {
   close: () => Promise<void>
 }
 
-function startCem ({ token = 'ABC123', refusePairing, expireAttempt, certificate: cert = certificate, deployment = 'LAN' }: MockCemOptions = {}): Promise<MockCem> {
+function startCem ({ token = 'ABC123', refusePairing, expireAttempt, noNewToken, certificate: cert = certificate, deployment = 'LAN' }: MockCemOptions = {}): Promise<MockCem> {
   const binding = deployment === 'LAN' ? Buffer.from(new X509Certificate(cert.cert).fingerprint256.replace(/:/g, ''), 'hex') : Buffer.from('127.0.0.1')
   const respond = (challenge: string): string => createHmac('sha256', Buffer.from(challenge, 'base64'))
     .update(Buffer.concat([Buffer.from(token), binding])).digest('base64')
@@ -140,7 +143,7 @@ function startCem ({ token = 'ABC123', refusePairing, expireAttempt, certificate
         case '/connection/v1/initiateSession':
           if (bearer !== cem.accessToken || body.serverNodeId !== CEM_NODE.id) return send(401)
           pendingToken = `access-${++tokens}`
-          return send(200, { selectedCommunicationProtocol: 'WebSocket', selectedS2MessageVersion: '0.0.2-beta', accessToken: pendingToken })
+          return send(200, { selectedCommunicationProtocol: 'WebSocket', selectedS2MessageVersion: '0.0.2-beta', accessToken: noNewToken ? undefined : pendingToken })
         case '/connection/v1/confirmAccessToken':
           if (bearer !== pendingToken) return send(401)
           cem.accessToken = pendingToken
@@ -187,6 +190,19 @@ describe('pair', () => {
     cem = await startCem(options)
     await expect(pair(cem.pairingUrl, code, RM)).rejects.toThrow(error)
     expect(cem.finalized).toEqual(finalized)
+  })
+
+  it('refuses to pin a CA when the certificate fails for another reason than being self-signed', async () => {
+    // Such as a public certificate that names another host: pinning its public CA would trust every certificate it issues
+    cem = await startCem()
+    const real = httpsClient.requestJson
+    const spy = jest.spyOn(httpsClient, 'requestJson').mockImplementation(async (...args) => ({ ...(await real(...args)), authorizationError: 'ERR_TLS_CERT_ALTNAME_INVALID' }))
+    try {
+      await expect(pair(cem.pairingUrl, 'ABC123', RM)).rejects.toThrow("The CEM's certificate is not valid for 127.0.0.1 (ERR_TLS_CERT_ALTNAME_INVALID)")
+    } finally {
+      spy.mockRestore()
+    }
+    expect(cem.finalized).toEqual([false])
   })
 
   it('sends the node ID alias of a pairing code with a dash', async () => {
@@ -245,6 +261,14 @@ describe('initiateSession', () => {
     cem = await startCem()
     const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
     await expect(initiateSession({ ...pairing, accessTokens: ['unknown'] }, RM.id, ['WebSocket'], () => {})).rejects.toBeInstanceOf(NotPairedError)
+  })
+
+  it('saves no access token when the CEM sends none', async () => {
+    cem = await startCem({ noNewToken: true })
+    const pairing = await pair(cem.pairingUrl, 'ABC123', RM)
+    const save = jest.fn()
+    await expect(initiateSession(pairing, RM.id, ['WebSocket'], save)).rejects.toThrow('The CEM sent no new access token')
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('pins the CA of a CEM that sends it with its certificate', async () => {
@@ -337,6 +361,40 @@ describe('pairing from the editor, then a WebSocket session', () => {
 
     await expect(sessions.resolveConnection()).rejects.toBeInstanceOf(NotPairedError)
     expect(store.load(resourceId)).toBeUndefined()
+  })
+
+  it('shows that session setup failed, as no WebSocket close reports it', async () => {
+    cem = await startCem()
+    const RED = stubRED()
+    const resourceId = '5c3e7f10-2b4a-4d8e-9f61-3a7b8c9d0e12'
+    new PairingStore(path.join(dir, '.s2')).save(resourceId, await pair(cem.pairingUrl, 'ABC123', RM))
+    await cem.close()
+    const sessions = new S2ConnectSessions(RED as never, resourceId, cem.pairingUrl)
+    const transport = new S2WebSocketTransport({ url: cem.pairingUrl, reconnectInterval: 60000, resolveConnection: sessions.resolveConnection })
+    const statuses: string[] = []
+    const failed = new Promise<void>((resolve) => transport.once('error', () => resolve()))
+    sessions.connectWhenPaired(transport, (status) => statuses.push(status.text || ''))
+    await failed
+    transport.disconnect()
+    sessions.stop()
+    expect(statuses).toEqual(['session setup failed, retrying'])
+  })
+
+  it('tells a waiting node that the pairing is for another pairing URL', async () => {
+    cem = await startCem()
+    const RED = stubRED()
+    registerPairingApi(RED as never)
+    const resourceId = '7d4f8a21-3c5b-4e9f-a072-4b8c9d0e1f23'
+    const sessions = new S2ConnectSessions(RED as never, resourceId, 'https://127.0.0.1:1/other/')
+    const transport = new S2WebSocketTransport({ url: 'https://127.0.0.1:1/other/', resolveConnection: sessions.resolveConnection })
+    const statuses: string[] = []
+    sessions.connectWhenPaired(transport, (status) => statuses.push(status.text || ''))
+
+    const paired = await call(RED.routes['POST /s2/s2-connect/pair'], { body: { pairingUrl: cem.pairingUrl, pairingCode: 'ABC123', rm: { id: resourceId } } })
+    expect(paired.status).toBe(200)
+    transport.disconnect()
+    sessions.stop()
+    expect(statuses).toEqual(['not paired', 'pairing...', 'paired with another pairing URL: deploy'])
   })
 
   it('refuses to pair a resource ID that is no UUID', async () => {

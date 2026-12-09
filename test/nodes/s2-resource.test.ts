@@ -23,12 +23,17 @@ jest.mock('../../src/lib/transport/websocket', () => ({
 const mockSessions = { resolveConnection: jest.fn(), connectWhenPaired: jest.fn(), stop: jest.fn() }
 let capturedSessionArgs: unknown[]
 
-jest.mock('../../src/lib/s2-connect/node-red', () => ({
-  S2ConnectSessions: jest.fn().mockImplementation((...args: unknown[]) => {
+jest.mock('../../src/lib/s2-connect/node-red', () => {
+  const S2ConnectSessions = jest.fn().mockImplementation((...args: unknown[]) => {
     capturedSessionArgs = args
-    return mockSessions
+    const pairingUrl = args[2] as string
+    return { ...mockSessions, pairingUrl, transportOptions: (reconnectInterval: number) => ({ url: pairingUrl, reconnectInterval, resolveConnection: mockSessions.resolveConnection }) }
   })
-}))
+  // As the real one: sessions only for a CEM config that uses S2 Connect
+  const s2ConnectFor = (RED: unknown, cem: { connection?: string, pairingUrl: string }, resourceId: string) =>
+    cem.connection === 's2connect' ? new S2ConnectSessions(RED, resourceId, cem.pairingUrl) : undefined
+  return { S2ConnectSessions, s2ConnectFor }
+})
 
 let mockDbusTransport: EventEmitter & { connect: jest.Mock, disconnect: jest.Mock, send: jest.Mock, setActive: jest.Mock, setMeasurementValues: jest.Mock }
 let capturedDbusTransportOptions: Record<string, unknown>

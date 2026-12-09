@@ -25,6 +25,8 @@ export interface JsonResponse {
   fingerprint: Buffer
   /** Whether the certificate chains to a public CA and names the host. */
   authorized: boolean
+  /** Why not, such as DEPTH_ZERO_SELF_SIGNED_CERT. */
+  authorizationError?: string
   /** The self-signed root the server presented: its CA, or the certificate itself. Absent when
    * the server left out its CA, which then can't be pinned. */
   rootPem?: string
@@ -69,6 +71,7 @@ export function requestJson (method: 'GET' | 'POST', url: string, trust: Trust, 
             body: parsed,
             fingerprint: createHash('sha256').update(cert.raw).digest(),
             authorized: socket.authorized,
+            authorizationError: socket.authorizationError && String(socket.authorizationError),
             rootPem: root && new X509Certificate(root.raw).toString()
           })
         } catch (err) {

@@ -37,6 +37,8 @@ export class PairingStore {
     fs.mkdirSync(this.dir, { recursive: true })
     // Written whole and synced, then renamed: a torn or lost file, e.g. after a power cut, would
     // lose the only access token the CEM accepts.
+    // Removed first: open() keeps the mode of an existing file.
+    fs.rmSync(`${file}.tmp`, { force: true })
     const fd = fs.openSync(`${file}.tmp`, 'w', 0o600)
     try {
       fs.writeSync(fd, JSON.stringify(pairing, null, 2))
@@ -45,6 +47,15 @@ export class PairingStore {
       fs.closeSync(fd)
     }
     fs.renameSync(`${file}.tmp`, file)
+    // The rename is only safe once the directory is on disk too. Windows can't open a directory.
+    if (process.platform !== 'win32') {
+      const dir = fs.openSync(this.dir, 'r')
+      try {
+        fs.fsyncSync(dir)
+      } finally {
+        fs.closeSync(dir)
+      }
+    }
   }
 
   remove (resourceId: string): void {

@@ -3,7 +3,8 @@ import path from 'path'
 import { EventEmitter } from 'events'
 import type { ClientOptions } from 'ws'
 import { NodeRedApp, NodeRedStatus } from '../../types/node-red'
-import { S2WebSocketConnection, S2WebSocketTransport } from '../transport/websocket'
+import { S2CemConfigNode } from '../../types/config-nodes'
+import { S2WebSocketConnection, S2WebSocketTransport, S2WebSocketTransportOptions } from '../transport/websocket'
 import { initiateSession, NotPairedError, pair, Pairing } from './client'
 import { tlsOptions } from './https'
 import { nodeIdProblem, PairingStore } from './store'
@@ -59,11 +60,12 @@ export function registerPairingApi (RED: NodeRedApp): void {
       store.save(rm.id, result)
       return result
     }).then((result) => {
-      pairingEvents.emit('state', rm.id, 'paired')
+      // Answered first: the pairing is saved, whatever a deployed node then makes of it.
       res.json({ pairingUrl, server: result.server })
-    }).catch((err: Error) => {
-      pairingEvents.emit('state', rm.id, 'failed')
+      pairingEvents.emit('state', rm.id, 'paired')
+    }, (err: Error) => {
       res.status(400).json({ error: err.message })
+      pairingEvents.emit('state', rm.id, 'failed')
     })
   })
 
@@ -74,6 +76,11 @@ export function registerPairingApi (RED: NodeRedApp): void {
   })
 }
 
+/** The S2 Connect sessions of a node whose CEM config uses S2 Connect; none for a plain WebSocket URL. */
+export function s2ConnectFor (RED: NodeRedApp, cemConfig: S2CemConfigNode, resourceId: string): S2ConnectSessions | undefined {
+  return cemConfig.connection === 's2connect' ? new S2ConnectSessions(RED, resourceId, cemConfig.pairingUrl) : undefined
+}
+
 /**
  * The S2 Connect sessions of one RM with the CEM at pairingUrl, for a WebSocket transport: each
  * connection attempt initiates a new session.
@@ -81,9 +88,14 @@ export function registerPairingApi (RED: NodeRedApp): void {
 export class S2ConnectSessions {
   private readonly store: PairingStore
   private listener: ((resourceId: string, state: PairingState) => void) | undefined
+  private setStatus: ((status: NodeRedStatus) => void) | undefined
 
-  constructor (RED: NodeRedApp, private readonly resourceId: string, private readonly pairingUrl: string) {
+  constructor (RED: NodeRedApp, private readonly resourceId: string, readonly pairingUrl: string) {
     this.store = pairingStore(RED)
+  }
+
+  transportOptions (reconnectInterval: number): S2WebSocketTransportOptions {
+    return { url: this.pairingUrl, reconnectInterval, resolveConnection: this.resolveConnection }
   }
 
   private paired (): Pairing | undefined {
@@ -99,7 +111,12 @@ export class S2ConnectSessions {
       details = await initiateSession(pairing, this.resourceId, ['WebSocket'], (p) => this.store.save(this.resourceId, p))
     } catch (err) {
       // So the editor shows it too: the CEM ended the pairing.
-      if (err instanceof NotPairedError) this.store.remove(this.resourceId)
+      if (err instanceof NotPairedError) {
+        this.store.remove(this.resourceId)
+      } else {
+        // No WebSocket opened, so no close event sets a status: the transport retries.
+        this.setStatus?.({ fill: 'red', shape: 'ring', text: 'session setup failed, retrying' })
+      }
       throw err
     }
     const url = String(details.websocketUrl)
@@ -118,19 +135,28 @@ export class S2ConnectSessions {
       setStatus({ fill: 'red', shape: 'dot', text: 'resource ID not a UUID' })
       return
     }
+    this.setStatus = setStatus
     let waiting = !this.paired()
     this.listener = (resourceId, state) => {
       // A transport that isn't waiting shows its connection, and picks up a new pairing on its
       // next connection attempt.
       if (resourceId !== this.resourceId || !waiting) return
-      if (state === 'pairing') {
-        setStatus({ fill: 'yellow', shape: 'ring', text: 'pairing...' })
-      } else if (state === 'failed') {
-        setStatus({ fill: 'red', shape: 'ring', text: 'pairing failed' })
-      } else if (this.paired()) {
-        waiting = false
-        setStatus({ fill: 'yellow', shape: 'ring', text: 'paired, connecting...' })
-        transport.connect()
+      try {
+        if (state === 'pairing') {
+          setStatus({ fill: 'yellow', shape: 'ring', text: 'pairing...' })
+        } else if (state === 'failed') {
+          setStatus({ fill: 'red', shape: 'ring', text: 'pairing failed' })
+        } else if (this.paired()) {
+          waiting = false
+          setStatus({ fill: 'yellow', shape: 'ring', text: 'paired, connecting...' })
+          transport.connect()
+        } else {
+          // Paired from the editor with a pairing URL this node doesn't have yet
+          setStatus({ fill: 'grey', shape: 'ring', text: 'paired with another pairing URL: deploy' })
+        }
+      } catch (err) {
+        // Such as an unreadable pairing file; the other nodes' listeners must still run
+        setStatus({ fill: 'red', shape: 'ring', text: `pairing: ${(err as Error).message}` })
       }
     }
     pairingEvents.on('state', this.listener)

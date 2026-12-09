@@ -1,7 +1,7 @@
 import { NodeRedApp, NodeConfig, NodeRedNode } from '../../types/node-red'
 import { S2CemConfigNode, S2RmConfigNode } from '../../types/config-nodes'
 import { S2WebSocketTransport } from '../../lib/transport/websocket'
-import { S2ConnectSessions } from '../../lib/s2-connect/node-red'
+import { s2ConnectFor } from '../../lib/s2-connect/node-red'
 import { publishToDebugSidebar, parseForDebugSidebar } from '../../lib/node-red-debug-sidebar'
 import { claimResourceId, releaseAllResourceIds, resourceIdProblem } from '../../lib/s2/resource-id-registry'
 
@@ -77,10 +77,10 @@ export = function (RED: NodeRedApp): void {
     }
 
     // With S2 Connect, the CEM gives the WebSocket URL and credentials for each session.
-    const s2Connect = cemConfig.connection === 's2connect' ? new S2ConnectSessions(RED, resourceId, cemConfig.pairingUrl) : undefined
+    const s2Connect = s2ConnectFor(RED, cemConfig, resourceId)
 
     // Substitute {resourceId} in the URL template, or append the UUID if no placeholder is present
-    const url = s2Connect ? cemConfig.pairingUrl : cemConfig.url.includes('{resourceId}')
+    const url = s2Connect ? s2Connect.pairingUrl : cemConfig.url.includes('{resourceId}')
       ? cemConfig.url.replace('{resourceId}', resourceId)
       : (cemConfig.url.endsWith('/') ? cemConfig.url : cemConfig.url + '/') + resourceId
 
@@ -92,7 +92,7 @@ export = function (RED: NodeRedApp): void {
 
     const reconnectIntervalMs = (config.reconnectInterval || 5) * 1000
     const transport = new S2WebSocketTransport(s2Connect
-      ? { url, reconnectInterval: reconnectIntervalMs, resolveConnection: s2Connect.resolveConnection }
+      ? s2Connect.transportOptions(reconnectIntervalMs)
       : { url, reconnectInterval: reconnectIntervalMs, headers })
 
     // cemId used in all commands emitted to s2-rm (fixed; only one CEM per node)

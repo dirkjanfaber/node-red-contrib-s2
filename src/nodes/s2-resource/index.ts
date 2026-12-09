@@ -5,7 +5,7 @@ import { OMBCController, DESCRIBED_MODE_REQUEST_SINCE } from '../../lib/s2/ombc-
 import { FRBCConfig, FRBCController, FLOW_TOPICS, parseFRBCConfig, validateFRBCConfig } from '../../lib/s2/frbc-controller'
 import { versionAtLeast } from '../../lib/s2/behaviour-version'
 import { S2WebSocketTransport } from '../../lib/transport/websocket'
-import { S2ConnectSessions } from '../../lib/s2-connect/node-red'
+import { S2ConnectSessions, s2ConnectFor } from '../../lib/s2-connect/node-red'
 import { S2DbusTransport } from '../../lib/transport/dbus'
 import { PowerMeasurementCache } from '../../lib/s2/power-measurement-cache'
 import { claimResourceId, releaseAllResourceIds, releaseResourceId, resourceIdProblem } from '../../lib/s2/resource-id-registry'
@@ -431,8 +431,8 @@ export = function (RED: NodeRedApp): void {
         wsCemConfig = cemConfig
         const resourceId = rmDetails.resourceId
         // With S2 Connect, the CEM gives the WebSocket URL and credentials for each session.
-        s2Connect = cemConfig.connection === 's2connect' ? new S2ConnectSessions(RED, resourceId, cemConfig.pairingUrl) : undefined
-        const url = s2Connect ? cemConfig.pairingUrl : cemConfig.url.includes('{resourceId}')
+        s2Connect = s2ConnectFor(RED, cemConfig, resourceId)
+        const url = s2Connect ? s2Connect.pairingUrl : cemConfig.url.includes('{resourceId}')
           ? cemConfig.url.replace('{resourceId}', resourceId)
           : (cemConfig.url.endsWith('/') ? cemConfig.url : cemConfig.url + '/') + resourceId
 
@@ -443,7 +443,7 @@ export = function (RED: NodeRedApp): void {
 
         const reconnectIntervalMs = (config.reconnectInterval || 5) * 1000
         wsTransport = new S2WebSocketTransport(s2Connect
-          ? { url, reconnectInterval: reconnectIntervalMs, resolveConnection: s2Connect.resolveConnection }
+          ? s2Connect.transportOptions(reconnectIntervalMs)
           : { url, reconnectInterval: reconnectIntervalMs, headers })
         let hasConnected = false
 

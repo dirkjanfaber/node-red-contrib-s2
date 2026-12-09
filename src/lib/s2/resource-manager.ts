@@ -188,7 +188,8 @@ export class S2ResourceManager {
 
       onStateChange: (state) => {
         if (state === State.CONNECTED) {
-          this.opts.onLog(`CEM ${cemId} handshake complete`)
+          // Not "handshake complete": an S2 Connect session has no Handshake.
+          this.opts.onLog(`CEM ${cemId} session established`)
         }
         this.updateStatus()
       },

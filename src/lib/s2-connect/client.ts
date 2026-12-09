@@ -12,6 +12,10 @@ import { S2_MESSAGE_VERSION } from '../s2/messages'
 const API_VERSION = 'v1'
 // S2 Connect 1.0: a pairing attempt fails 15 s after the server issued its pairingAttemptId.
 const PAIRING_ATTEMPT_MS = 15000
+// The only reasons a certificate may fail the public CAs and still be pinned: it comes from the
+// CEM's own CA. Any other reason, such as a public certificate that names another host or has
+// expired, would pin a public CA, which vouches for every certificate it issues.
+const SELF_SIGNED = ['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN']
 
 export interface NodeDescription {
   id: string
@@ -108,6 +112,9 @@ export async function pair (pairingUrl: string, pairingCode: string, client: Nod
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new Error('Wrong pairing code')
     if (deployment === 'WAN' && !versions.authorized) throw new Error('A CEM in the WAN needs a certificate from a public CA')
     if (!versions.authorized && !versions.rootPem) throw new Error('The CEM did not send the CA of its certificate, so it cannot be pinned')
+    if (!versions.authorized && !SELF_SIGNED.includes(versions.authorizationError ?? '')) {
+      throw new Error(`The CEM's certificate is not valid for ${new URL(pairingUrl).hostname} (${versions.authorizationError}): use a pairing URL with the name the certificate gives`)
+    }
 
     const details = await post('requestConnectionDetails', { serverHmacChallengeResponse: respond(serverHmacChallenge).toString('base64') }, pairingAttemptId)
     if (details.status === 401 || Date.now() > deadline) throw new Error('The pairing attempt expired, try again')
@@ -156,6 +163,7 @@ export async function initiateSession (pairing: Pairing, clientNodeId: string, p
     if ((offer.body as ErrorBody | undefined)?.errorMessage === 'NoLongerPaired') break
     if (offer.status !== 200) throw new Error(`The CEM refused the session (${reason(offer)})`)
     const { accessToken: newToken, selectedS2MessageVersion, selectedCommunicationProtocol } = offer.body as Record<string, string>
+    if (typeof newToken !== 'string' || !newToken) throw new Error('The CEM sent no new access token')
     if (selectedS2MessageVersion !== S2_MESSAGE_VERSION || !protocols.includes(selectedCommunicationProtocol)) {
       throw new Error(`The CEM selected ${selectedCommunicationProtocol} with S2 ${selectedS2MessageVersion}, which this RM did not offer`)
     }
