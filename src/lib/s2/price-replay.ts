@@ -29,7 +29,9 @@ export function replayPrices (profile: unknown, speed: number, onPrice: (cheap: 
 
   // The average rather than the median: it splits a two-level tariff whichever level has more hours
   const average = (prices as number[]).reduce((sum, price) => sum + price, 0) / prices.length
-  const timers = starts.map((start, i) => setTimeout(() => onPrice((prices[i] as number) < average), (start - starts[0]) / speed))
+  // The sum rounds, so equal prices can come out just below their average
+  const cheapBelow = average - 1e-9 * Math.max(1, Math.abs(average))
+  const timers = starts.map((start, i) => setTimeout(() => onPrice((prices[i] as number) < cheapBelow), (start - starts[0]) / speed))
   return () => timers.forEach(clearTimeout)
 }
 
@@ -44,7 +46,7 @@ export function priceInstructions (systemDescription: S2IncomingMessage, fillLev
     return modeForPrice(modes, (mode) => mode.power_ranges as PowerRange[], cheap)
   }
   return (systemDescription.actuators as Actuator[]).flatMap((actuator) =>
-    modeForPrice(actuator.operation_modes, (mode) => elementAt(mode.elements as OperationModeElement[], fillLevel).power_ranges, cheap)
+    modeForPrice(modesAt(actuator.operation_modes, fillLevel), (mode) => elementAt(mode.elements as OperationModeElement[], fillLevel).power_ranges, cheap)
       .map((instruction) => ({ actuatorId: actuator.id, ...instruction })))
 }
 
@@ -65,6 +67,15 @@ function electricPower (ranges: PowerRange[], factor: number): number {
   return ranges
     .filter((range) => range.commodity_quantity.startsWith('ELECTRIC.'))
     .reduce((sum, range) => sum + interpolate(range, factor), 0)
+}
+
+// s2-frbc refuses a mode without an element for the fill level. All modes when none has one, as
+// when the fill level is outside the storage's range: then the nearest element counts.
+function modesAt (modes: OperationMode[], fillLevel: number | undefined): OperationMode[] {
+  if (fillLevel === undefined) return modes
+  const covering = modes.filter((mode) => (mode.elements as OperationModeElement[]).some((e) =>
+    fillLevel >= e.fill_level_range.start_of_range && fillLevel <= e.fill_level_range.end_of_range))
+  return covering.length > 0 ? covering : modes
 }
 
 // The first element while the fill level is unknown

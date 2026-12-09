@@ -66,6 +66,14 @@ describe('replayPrices', () => {
     expect(calls).toEqual([false])
   })
 
+  it('counts a flat profile as expensive, although its sum rounds', () => {
+    const calls: boolean[] = []
+    replayPrices(Array.from({ length: 24 }, (_, i) => ({ start: i * QUARTER, price: 0.10 })), 1, (cheap) => calls.push(cheap))
+
+    jest.advanceTimersByTime(24 * QUARTER)
+    expect(calls).toEqual(Array(24).fill(false))
+  })
+
   it.each([
     ['not an array', { start: 0, price: 1 }, 'prices must be a non-empty array'],
     ['empty', [], 'prices must be a non-empty array'],
@@ -121,6 +129,25 @@ describe('priceInstructions', () => {
       { id: 'heater', operation_modes: [frbcMode('heat', 2000, 2000), frbcMode('off', 0, 0)] }
     ]
   }
+
+  it('FRBC: leaves out a mode without an element for the fill level', () => {
+    const element = (start: number, end: number, power: number) => ({
+      fill_level_range: { start_of_range: start, end_of_range: end },
+      power_ranges: [{ commodity_quantity: L1, start_of_range: 0, end_of_range: power }]
+    })
+    const battery = {
+      message_type: 'FRBC.SystemDescription',
+      actuators: [{
+        id: 'battery',
+        operation_modes: [
+          { id: 'charge', abnormal_condition_only: false, elements: [element(0, 80, 5000)] },
+          { id: 'idle', abnormal_condition_only: false, elements: [element(0, 100, 0)] }
+        ]
+      }]
+    }
+    expect(priceInstructions(battery, 90, true)).toEqual([{ actuatorId: 'battery', operationModeId: 'idle', operationModeFactor: 0 }])
+    expect(priceInstructions(battery, 50, true)).toEqual([{ actuatorId: 'battery', operationModeId: 'charge', operationModeFactor: 1 }])
+  })
 
   it.each([
     ['unknown', undefined, 'charge'],

@@ -419,6 +419,18 @@ describe('S2CemSimulator price replay', () => {
     expect(instructions(rm, 'OMBC.Instruction')).toEqual([])
   })
 
+  it('reports no error for a resource manager with PEBC selected', async () => {
+    const errors: Error[] = []
+    const port = await startSim({ speed: SPEED, controlType: PEBC, onError: (err) => errors.push(err) })
+    const rm = connectRm(port, [PEBC])
+    await waitFor(() => selected(rm) === PEBC)
+
+    sim.handleCommand('PriceProfile', { prices })
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(errors).toEqual([])
+  })
+
   it('replaces the replay with a new profile', async () => {
     const boiler = await connectWithSystemDescription(await startSim({ speed: 1 }), OMBC)
     await waitFor(() => log.some(e => e.message.message_type === 'OMBC.SystemDescription'))

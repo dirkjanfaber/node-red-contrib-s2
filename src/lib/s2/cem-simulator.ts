@@ -286,8 +286,8 @@ export class S2CemSimulator {
   }
 
   private _instructByPrice (rm: RmConnection): void {
-    // A description of another control type than the selected one is stale
-    if (this._cheap === undefined || rm.systemDescription?.message_type !== SYSTEM_DESCRIPTION_TYPES[rm.selectedControlType]) return
+    // None yet, as with PEBC selected, or one of another control type than the selected one, which is stale
+    if (this._cheap === undefined || !rm.systemDescription || rm.systemDescription.message_type !== SYSTEM_DESCRIPTION_TYPES[rm.selectedControlType]) return
     for (const input of priceInstructions(rm.systemDescription, rm.fillLevel, this._cheap)) {
       // One actuator's failure doesn't keep the others from their instruction
       try {
