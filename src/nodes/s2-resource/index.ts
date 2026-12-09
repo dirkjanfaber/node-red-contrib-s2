@@ -5,6 +5,7 @@ import { OMBCController, DESCRIBED_MODE_REQUEST_SINCE } from '../../lib/s2/ombc-
 import { FRBCConfig, FRBCController, FLOW_TOPICS, parseFRBCConfig, validateFRBCConfig } from '../../lib/s2/frbc-controller'
 import { versionAtLeast } from '../../lib/s2/behaviour-version'
 import { S2WebSocketTransport } from '../../lib/transport/websocket'
+import { S2ConnectSessions, s2ConnectFor } from '../../lib/s2-connect/node-red'
 import { S2DbusTransport } from '../../lib/transport/dbus'
 import { PowerMeasurementCache } from '../../lib/s2/power-measurement-cache'
 import { claimResourceId, releaseAllResourceIds, releaseResourceId, resourceIdProblem } from '../../lib/s2/resource-id-registry'
@@ -204,6 +205,7 @@ export = function (RED: NodeRedApp): void {
 
     let wsTransport: S2WebSocketTransport | undefined
     let wsCemConfig: S2CemConfigNode | null = null
+    let s2Connect: S2ConnectSessions | undefined
 
     function routeToWebSocketTransport (msg: NodeMessage): void {
       if (!wsTransport) return
@@ -312,7 +314,7 @@ export = function (RED: NodeRedApp): void {
     // Real, user-facing CEM identifier to show instead of the internal TRANSPORT_CEM_ID placeholder.
     function cemStatusLabel (): string | undefined {
       if (isDbusTransport) return currentDbusCemId
-      if (isWebSocketTransport) return wsCemConfig?.name || wsCemConfig?.url
+      if (isWebSocketTransport) return wsCemConfig?.name || (s2Connect ? wsCemConfig?.pairingUrl : wsCemConfig?.url)
       return undefined
     }
 
@@ -428,7 +430,9 @@ export = function (RED: NodeRedApp): void {
       } else {
         wsCemConfig = cemConfig
         const resourceId = rmDetails.resourceId
-        const url = cemConfig.url.includes('{resourceId}')
+        // With S2 Connect, the CEM gives the WebSocket URL and credentials for each session.
+        s2Connect = s2ConnectFor(RED, cemConfig, resourceId)
+        const url = s2Connect ? s2Connect.pairingUrl : cemConfig.url.includes('{resourceId}')
           ? cemConfig.url.replace('{resourceId}', resourceId)
           : (cemConfig.url.endsWith('/') ? cemConfig.url : cemConfig.url + '/') + resourceId
 
@@ -438,10 +442,12 @@ export = function (RED: NodeRedApp): void {
           : undefined
 
         const reconnectIntervalMs = (config.reconnectInterval || 5) * 1000
-        wsTransport = new S2WebSocketTransport({ url, reconnectInterval: reconnectIntervalMs, headers })
+        wsTransport = new S2WebSocketTransport(s2Connect
+          ? s2Connect.transportOptions(reconnectIntervalMs)
+          : { url, reconnectInterval: reconnectIntervalMs, headers })
         let hasConnected = false
 
-        node.log(`[s2-resource] connecting to ${url} (auth: ${headers ? 'Basic' : 'none'}, resourceId: ${resourceId || '(empty)'})`)
+        node.log(`[s2-resource] connecting to ${url} (auth: ${s2Connect ? 'S2 Connect' : headers ? 'Basic' : 'none'}, resourceId: ${resourceId || '(empty)'})`)
         setConnectionStatus({ fill: 'yellow', shape: 'ring', text: 'connecting...' })
 
         wsTransport.on('open', () => {
@@ -449,7 +455,8 @@ export = function (RED: NodeRedApp): void {
           transportReady = true
           node.log(`[s2-resource] connected to ${url}`)
           if (config.debug) publishToDebugSidebar(RED, node, `<- from CEM ${TRANSPORT_CEM_ID} (Connect)`, { cemId: TRANSPORT_CEM_ID })
-          rm.handleInput({ payload: { command: 'Connect', cemId: TRANSPORT_CEM_ID, keepAliveInterval: 0 } }, () => {})
+          // S2 Connect agrees on the S2 version before the session opens, so it has no Handshake.
+          rm.handleInput({ payload: { command: 'Connect', cemId: TRANSPORT_CEM_ID, keepAliveInterval: 0, ...(s2Connect && { handshake: false }) } }, () => {})
         })
 
         wsTransport.on('activity', () => {
@@ -478,7 +485,11 @@ export = function (RED: NodeRedApp): void {
           node.error(`[s2-resource] WebSocket error: ${err.message} (url: ${url})`)
         })
 
-        wsTransport.connect()
+        if (s2Connect) {
+          s2Connect.connectWhenPaired(wsTransport, setConnectionStatus)
+        } else {
+          wsTransport.connect()
+        }
       }
     }
 
@@ -607,6 +618,7 @@ export = function (RED: NodeRedApp): void {
     node.on('close', (done) => {
       releaseAllResourceIds(node.id)
       rm.close()
+      s2Connect?.stop()
       if (wsTransport) wsTransport.disconnect()
       if (dbusTransport) dbusTransport.disconnect()
       node.status({})

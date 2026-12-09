@@ -188,7 +188,8 @@ export class S2ResourceManager {
 
       onStateChange: (state) => {
         if (state === State.CONNECTED) {
-          this.opts.onLog(`CEM ${cemId} handshake complete`)
+          // Not "handshake complete": an S2 Connect session has no Handshake.
+          this.opts.onLog(`CEM ${cemId} session established`)
         }
         this.updateStatus()
       },
@@ -302,11 +303,12 @@ export class S2ResourceManager {
       return
     }
 
-    const { command, cemId, message, keepAliveInterval } = msg.payload as {
+    const { command, cemId, message, keepAliveInterval, handshake } = msg.payload as {
       command?: string
       cemId?: string
       message?: unknown
       keepAliveInterval?: number
+      handshake?: boolean
     }
 
     if (!command) {
@@ -421,7 +423,11 @@ export class S2ResourceManager {
         }
         this.dropPending(cemId)
         const session = this.createSession(cemId)
-        session.start()
+        if (handshake === false) {
+          session.startWithoutHandshake()
+        } else {
+          session.start()
+        }
         this.opts.onEmitToCem({ topic: 'Connected', cemId })
         this.opts.onLog(`CEM ${cemId} connected (keepAliveInterval: ${keepAliveInterval}s)`)
         this.updateStatus()

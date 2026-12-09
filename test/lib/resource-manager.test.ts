@@ -49,6 +49,14 @@ function connectAndHandshake (rm: S2ResourceManager, cemId = 'cem-1'): void {
 }
 
 describe('S2ResourceManager - handshake', () => {
+  it('starts an S2 Connect session (handshake: false) with ResourceManagerDetails instead of a Handshake', () => {
+    const { rm, transportMsgs } = setup()
+    rm.handleInput({ payload: { command: 'Connect', cemId: 'cem-1', keepAliveInterval: 0, handshake: false } }, jest.fn())
+
+    const sent = transportMsgs.map(m => (m?.payload as { message?: { message_type?: string } }).message?.message_type)
+    expect(sent).toEqual([MessageType.RESOURCE_MANAGER_DETAILS])
+  })
+
   it('sends ResourceManagerDetails after HandshakeResponse', () => {
     const { rm, transportMsgs } = setup()
     connectAndHandshake(rm)

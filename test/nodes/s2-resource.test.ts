@@ -20,6 +20,21 @@ jest.mock('../../src/lib/transport/websocket', () => ({
   })
 }))
 
+const mockSessions = { resolveConnection: jest.fn(), connectWhenPaired: jest.fn(), stop: jest.fn() }
+let capturedSessionArgs: unknown[]
+
+jest.mock('../../src/lib/s2-connect/node-red', () => {
+  const S2ConnectSessions = jest.fn().mockImplementation((...args: unknown[]) => {
+    capturedSessionArgs = args
+    const pairingUrl = args[2] as string
+    return { ...mockSessions, pairingUrl, transportOptions: (reconnectInterval: number) => ({ url: pairingUrl, reconnectInterval, resolveConnection: mockSessions.resolveConnection }) }
+  })
+  // As the real one: sessions only for a CEM config that uses S2 Connect
+  const s2ConnectFor = (RED: unknown, cem: { connection?: string, pairingUrl: string }, resourceId: string) =>
+    cem.connection === 's2connect' ? new S2ConnectSessions(RED, resourceId, cem.pairingUrl) : undefined
+  return { S2ConnectSessions, s2ConnectFor }
+})
+
 let mockDbusTransport: EventEmitter & { connect: jest.Mock, disconnect: jest.Mock, send: jest.Mock, setActive: jest.Mock, setMeasurementValues: jest.Mock }
 let capturedDbusTransportOptions: Record<string, unknown>
 
@@ -379,6 +394,24 @@ describe('s2-resource - Transport: WebSocket', () => {
     const statusCalls = (node.status as jest.Mock).mock.calls
     const lastStatus = statusCalls[statusCalls.length - 1][0]
     expect(lastStatus).toEqual({ fill: 'grey', shape: 'ring', text: 'waiting for CEM - OMBC' })
+  })
+})
+
+describe('s2-resource - Transport: WebSocket with S2 Connect', () => {
+  const S2_CONNECT_CEM = { connection: 's2connect', pairingUrl: 'https://cem.local/pairing/', url: '', credentials: {} }
+
+  it('connects once paired, and sends ResourceManagerDetails without a Handshake', () => {
+    const { node } = setupNode({ transport: 'websocket', controlType: 'none', resourceId: '1b4e28ba-2fa1-11d2-883f-0016d3cca427' }, S2_CONNECT_CEM)
+    expect(capturedSessionArgs.slice(1)).toEqual(['1b4e28ba-2fa1-11d2-883f-0016d3cca427', 'https://cem.local/pairing/'])
+    expect(capturedTransportOptions.resolveConnection).toBe(mockSessions.resolveConnection)
+    expect(mockSessions.connectWhenPaired).toHaveBeenCalledWith(mockTransport, expect.any(Function))
+    expect(mockTransport.connect).not.toHaveBeenCalled()
+
+    mockTransport.emit('open')
+
+    const sent = mockTransport.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string).message_type)
+    expect(sent).toEqual([MessageType.RESOURCE_MANAGER_DETAILS])
+    expect(node.status as jest.Mock).toHaveBeenCalledWith({ fill: 'green', shape: 'dot', text: 'CEM connected (https://cem.local/pairing/) - OMBC' })
   })
 })
 

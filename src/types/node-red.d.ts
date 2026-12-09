@@ -84,6 +84,7 @@ export interface NodeRedComms {
 
 export interface NodeRedAdminRequest {
   body?: unknown
+  params?: Record<string, string>
 }
 
 export interface NodeRedAdminResponse {
@@ -94,6 +95,7 @@ export interface NodeRedAdminResponse {
 export type NodeRedAdminHandler = (req: NodeRedAdminRequest, res: NodeRedAdminResponse) => void
 
 export interface NodeRedHttpAdmin {
+  get(path: string, ...handlers: NodeRedAdminHandler[]): void
   post(path: string, ...handlers: NodeRedAdminHandler[]): void
 }
 

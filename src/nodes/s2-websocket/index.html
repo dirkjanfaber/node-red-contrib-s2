@@ -24,6 +24,11 @@
     },
     oneditprepare: function () {
       window.__s2Common.initializeTooltips()
+      const refreshPairing = window.__s2Common.initS2ConnectPairing(RED, '#s2-websocket-s2connect', '#node-input-cem', function () {
+        const rm = RED.nodes.node($('#node-input-rmConfig').val()) || {}
+        return { id: rm.resourceId, brand: rm.manufacturer, modelName: rm.model, userDefinedName: rm.rmName }
+      })
+      $('#node-input-rmConfig').on('change', refreshPairing)
     }
   })
 </script>
@@ -44,6 +49,18 @@
     <div class="form-row">
       <label for="node-input-rmConfig"><i class="fa fa-id-card"></i> RM Config<i class="fa fa-info-circle tooltip-icon" data-tooltip="Resource Manager identity: UUID (used in the CEM URL), name, control types. Must match the s2-rm node."></i></label>
       <input type="text" id="node-input-rmConfig">
+    </div>
+
+    <div id="s2-websocket-s2connect">
+      <div class="form-row">
+        <label><i class="fa fa-link"></i> Pairing</label>
+        <span class="s2-connect-state"></span>
+      </div>
+      <div class="form-row">
+        <label for="s2-websocket-s2connect-code"><i class="fa fa-key"></i> Pairing code<i class="fa fa-info-circle tooltip-icon" data-tooltip="The pairing code the CEM shows, e.g. A0-ABC123. Pairs the RM Config's resource with the CEM right away, also before a deploy. Its Resource ID must be a UUID."></i></label>
+        <input type="text" id="s2-websocket-s2connect-code" class="s2-connect-code" style="width: 40%">
+        <button type="button" class="red-ui-button s2-connect-pair">Pair</button>
+      </div>
     </div>
 
     <div class="form-row">
@@ -67,6 +84,7 @@
   <p>Wire port 1 of the paired <b>s2-rm</b> node to the input of this node, and the output of this node to the input of <b>s2-rm</b>.</p>
   <p>Both this node and <b>s2-rm</b> must reference the same <b>s2-rm-config</b> node so the Resource ID is consistent between the URL and ResourceManagerDetails.</p>
   <p>Only one transport may connect with a given Resource ID: if another <b>s2-websocket</b>, or an <b>s2-resource</b> with a built-in transport, already uses it, this node shows a red <b>duplicate resource ID</b> status and does not connect. It is only retried when deployed again.</p>
+  <p>With a CEM that uses <b>S2 Connect</b>, the dialog shows whether the resource is paired with the CEM. To pair it, enter the pairing code the CEM shows and click <b>Pair</b>. Until it is paired, the node shows <b>not paired</b>. Its <code>Connect</code> output then has <code>handshake: false</code>: S2 Connect agrees on the S2 version beforehand, so <b>s2-rm</b> sends no Handshake.</p>
   <h3>Input</h3>
   <dl class="message-properties">
     <dt>payload.s2Signal <span class="property-type">string</span></dt>

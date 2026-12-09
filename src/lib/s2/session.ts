@@ -180,6 +180,15 @@ export class S2Session {
   }
 
   /**
+   * Start a session whose S2 version was agreed before it opened (S2 Connect's session
+   * initiation), so it has no Handshake.
+   */
+  startWithoutHandshake (): void {
+    this._setState(State.CONNECTED)
+    this._sendResourceManagerDetails()
+  }
+
+  /**
    * Process an S2 message received from the CEM.
    * Accepts a raw JSON string or an already-parsed object.
    */
@@ -461,6 +470,10 @@ export class S2Session {
     this._send(makeReceptionStatus(msg.message_id as string, ReceptionStatusResult.OK))
     this._setState(State.CONNECTED)
     this._onMessage(msg)
+    this._sendResourceManagerDetails()
+  }
+
+  private _sendResourceManagerDetails (): void {
     if (this._rmDetails) {
       this._send(makeResourceManagerDetails(this._rmDetails))
     } else {

@@ -4,18 +4,37 @@
     category: 'config',
     defaults: {
       name: { value: '' },
-      url: { value: '', required: true },
-      apiPrefix: { value: '' }
+      connection: { value: 'websocket' },
+      url: {
+        value: '',
+        validate: function (value) {
+          return this.connection === 's2connect' || !!value
+        }
+      },
+      apiPrefix: { value: '' },
+      pairingUrl: {
+        value: '',
+        validate: function (value) {
+          return this.connection !== 's2connect' || /^https:\/\/\S+$/.test(value)
+        }
+      }
     },
     credentials: {
       username: { type: 'text' },
       password: { type: 'password' }
     },
     label: function () {
-      return this.name || this.url || 'cem-config'
+      return this.name || (this.connection === 's2connect' ? this.pairingUrl : this.url) || 'cem-config'
     },
     oneditprepare: function () {
       window.__s2Common.initializeTooltips()
+      // a config saved before S2 Connect has no connection: it uses WebSocket
+      if (!this.connection) $('#node-config-input-connection').val('websocket')
+      $('#node-config-input-connection').on('change', function () {
+        const s2Connect = $(this).val() === 's2connect'
+        $('.s2-cem-websocket-row').toggle(!s2Connect)
+        $('.s2-cem-s2connect-row').toggle(s2Connect)
+      }).trigger('change')
     }
   })
 </script>
@@ -29,21 +48,34 @@
     </div>
 
     <div class="form-row">
+      <label for="node-config-input-connection"><i class="fa fa-plug"></i> Connection<i class="fa fa-info-circle tooltip-icon" data-tooltip="WebSocket: connect to the CEM URL below. S2 Connect: pair each resource with the CEM using a pairing code from the CEM, in the resource's own dialog."></i></label>
+      <select id="node-config-input-connection">
+        <option value="websocket">WebSocket</option>
+        <option value="s2connect">S2 Connect (pairing)</option>
+      </select>
+    </div>
+
+    <div class="form-row s2-cem-s2connect-row">
+      <label for="node-config-input-pairingUrl"><i class="fa fa-link"></i> Pairing URL<i class="fa fa-info-circle tooltip-icon" data-tooltip="The pairing URL the CEM shows, e.g. https://cem.local:8443/pairing/"></i></label>
+      <input type="text" id="node-config-input-pairingUrl" placeholder="https://cem.local/pairing/">
+    </div>
+
+    <div class="form-row s2-cem-websocket-row">
       <label for="node-config-input-url"><i class="fa fa-globe"></i> CEM URL<i class="fa fa-info-circle tooltip-icon" data-tooltip="WebSocket URL of the CEM. Either use {resourceId} as a placeholder (e.g. wss://cem.example.com/s2/{resourceId}) or end the URL with a trailing slash and the Resource ID will be appended automatically (e.g. wss://cem.example.com/s2/ws/)."></i></label>
       <input type="text" id="node-config-input-url" placeholder="wss://cem.example.com/s2/ws/">
     </div>
 
-    <div class="form-row">
+    <div class="form-row s2-cem-websocket-row">
       <label for="node-config-input-apiPrefix"><i class="fa fa-folder"></i> API Prefix<i class="fa fa-info-circle tooltip-icon" data-tooltip="Optional path prefix for the CEM REST API (e.g. /s2-message-handler). Used to build flex instruction URLs. Leave empty if the REST API is at the root."></i></label>
       <input type="text" id="node-config-input-apiPrefix" placeholder="/s2-message-handler (optional)">
     </div>
 
-    <div class="form-row">
+    <div class="form-row s2-cem-websocket-row">
       <label for="node-config-input-username"><i class="fa fa-user"></i> Username</label>
       <input type="text" id="node-config-input-username" placeholder="Username (optional)">
     </div>
 
-    <div class="form-row">
+    <div class="form-row s2-cem-websocket-row">
       <label for="node-config-input-password"><i class="fa fa-lock"></i> Password</label>
       <input type="password" id="node-config-input-password" placeholder="Password (optional)">
     </div>
@@ -57,6 +89,8 @@
   <p><b>CEM URL</b> is the WebSocket endpoint. Either include <code>{resourceId}</code> as a placeholder in the URL, or end it with a trailing slash and the Resource ID (from the paired <b>s2-rm-config</b>) is appended automatically.</p>
 
   <p><b>API Prefix</b> is used only to build the CEM's REST API base URL, published to flow context as <code>flow.cemFlexInstructionUrl</code> (and <code>flow.cemApiAuth</code>, if Username is set) by <b>s2-rm</b>. It's derived from the WebSocket URL's host with the WebSocket path dropped and this prefix appended instead - set it when the REST API lives under a different path than the WebSocket endpoint (e.g. the WebSocket is at <code>/s2-message-handler/ws</code> but the REST API is at <code>/s2-message-handler/resource_managers/...</code>, needing prefix <code>/s2-message-handler</code>). Leave empty if the REST API is at the host root, or if you don't use the CEM's REST API at all.</p>
+
+  <p><b>Connection: S2 Connect</b> pairs each resource with the CEM instead, as the S2 Connect specification describes. Set the <b>Pairing URL</b> the CEM shows. Then, in the dialog of each <b>s2-resource</b> or <b>s2-websocket</b> using this CEM, enter the pairing code the CEM shows and click <b>Pair</b>. Each session then gets its WebSocket URL and a one-time token from the CEM, so the fields for WebSocket don't apply. The pairing is kept in <code>.s2/</code> in the Node-RED user directory, so a restart needs no new pairing. The resource ID must be a UUID.</p>
 
   <p><b>Username</b>/<b>Password</b> are optional HTTP Basic credentials. <b>s2-websocket</b> sends them as an <code>Authorization</code> header on the WebSocket connection itself; <b>s2-rm</b> also publishes the same header value as <code>flow.cemApiAuth</code> for use against the REST API above.</p>
 </script>

@@ -188,3 +188,73 @@ window.__s2Common.initializeTooltips = function () {
     }
   })
 }
+
+// S2 Connect: shows, and makes, the pairing of the RM that rm() describes ({ id, brand,
+// modelName, userDefinedName }) with the CEM picked in cemSelect, if that CEM uses S2 Connect.
+// Returns the function that shows the pairing again, e.g. after the resource ID changed.
+window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) {
+  const $section = $(section)
+  const $state = $section.find('.s2-connect-state')
+  const $code = $section.find('.s2-connect-code')
+  const $pair = $section.find('.s2-connect-pair')
+  const apiUrl = (RED.settings.apiRootUrl || '') + 's2/s2-connect/'
+  let pairing = false
+
+  function cem () {
+    const config = RED.nodes.node($(cemSelect).val())
+    return config && config.connection === 's2connect' ? config : null
+  }
+
+  function showPaired (server) {
+    $state.text('Paired with ' + [server.brand, server.modelName, server.userDefinedName].filter(Boolean).join(' '))
+  }
+
+  function refresh () {
+    const config = cem()
+    $section.toggle(!!config)
+    // A Pair in progress shows its own result
+    if (!config || pairing) return
+    const id = rm().id
+    $state.text('Not paired')
+    $.getJSON(apiUrl + 'pairing/' + encodeURIComponent(id)).done(function (found) {
+      // An answer for a resource ID or CEM that has changed since is not this node's pairing
+      const now = cem()
+      if (pairing || rm().id !== id || !now || now.pairingUrl !== config.pairingUrl) return
+      if (found.server && found.pairingUrl === config.pairingUrl) showPaired(found.server)
+    })
+  }
+
+  $pair.on('click', function () {
+    const id = rm().id
+    const pairingUrl = cem().pairingUrl
+    pairing = true
+    $state.text('Pairing...')
+    $pair.prop('disabled', true)
+    $.ajax({
+      url: apiUrl + 'pair',
+      type: 'POST',
+      contentType: 'application/json',
+      data: JSON.stringify({ pairingUrl: pairingUrl, pairingCode: $code.val(), rm: rm() })
+    }).done(function (result) {
+      $code.val('')
+      if (changed()) return
+      showPaired(result.server)
+    }).fail(function (xhr) {
+      if (changed()) return
+      $state.text('Pairing failed: ' + ((xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText))
+    }).always(function () {
+      pairing = false
+      $pair.prop('disabled', false)
+      // The result is for another resource ID or CEM than the dialog now shows: show this one's
+      if (changed()) refresh()
+    })
+
+    function changed () {
+      const now = cem()
+      return rm().id !== id || !now || now.pairingUrl !== pairingUrl
+    }
+  })
+  $(cemSelect).on('change', refresh)
+  refresh()
+  return refresh
+}

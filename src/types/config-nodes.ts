@@ -66,6 +66,9 @@ export interface S2PebcConfigNode extends NodeRedNode {
 export interface S2CemConfigNode extends NodeRedNode {
   url: string
   apiPrefix: string | undefined // optional path prefix for the CEM REST API, e.g. '/s2-message-handler'
+  /** 'websocket': connect to url. 's2connect': pair with the CEM at pairingUrl, and let it give the WebSocket URL. */
+  connection: 'websocket' | 's2connect'
+  pairingUrl: string
   credentials: {
     username: string
     password: string

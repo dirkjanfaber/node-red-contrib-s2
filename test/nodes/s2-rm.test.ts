@@ -12,9 +12,9 @@ const DEFAULT_RM_CONFIG = {
   controlTypes: 'OPERATION_MODE_BASED_CONTROL'
 }
 
-function setupNode (config: Record<string, unknown>, rmConfigNode: unknown = DEFAULT_RM_CONFIG, settings: Record<string, unknown> = {}, cemConfigNode: unknown = null) {
+function setupNode (config: Record<string, unknown>, rmConfigNode: unknown = DEFAULT_RM_CONFIG, settings: Record<string, unknown> = {}, cemConfigNode: unknown = null, flow: Record<string, unknown> = {}) {
   const handlers: Record<string, (...args: unknown[]) => void> = {}
-  const flowContext: Record<string, unknown> = {}
+  const flowContext: Record<string, unknown> = { ...flow }
   const nodeId = (config.id as string | undefined) ?? 'node-test-id'
   const node: Record<string, unknown> = {
     id: nodeId,
@@ -288,6 +288,31 @@ describe('s2-rm - flow context tracking', () => {
     expect(flowContext.cemFlexInstructionUrl).toBe(
       `http://cem-host:8080/resource_managers/${DEFAULT_RM_CONFIG.resourceId}/flex_instructions`
     )
+  })
+
+  it('drops the REST API it published before its CEM config switched to S2 Connect', () => {
+    const cemConfig = { connection: 's2connect', pairingUrl: 'https://cem-host/pairing/', url: 'wss://old-cem/s2/ws/', credentials: {} }
+    const published = { cemFlexInstructionUrl: `https://old-cem/resource_managers/${DEFAULT_RM_CONFIG.resourceId}/flex_instructions`, cemApiAuth: 'Basic dXNlcjpwYXNz' }
+    const { flowContext } = setupNode({ cem: 'cem-cfg-id' }, DEFAULT_RM_CONFIG, {}, cemConfig, published)
+
+    expect(flowContext.cemFlexInstructionUrl).toBeUndefined()
+    expect(flowContext.cemApiAuth).toBeUndefined()
+  })
+
+  it('keeps the REST API another RM on the tab published', () => {
+    const cemConfig = { connection: 's2connect', pairingUrl: 'https://cem-host/pairing/', url: '', credentials: {} }
+    const published = { cemFlexInstructionUrl: 'https://other-cem/resource_managers/another-rm/flex_instructions', cemApiAuth: 'Basic b3RoZXI6cm0=' }
+    const { flowContext } = setupNode({ cem: 'cem-cfg-id' }, DEFAULT_RM_CONFIG, {}, cemConfig, published)
+
+    expect(flowContext).toEqual(published)
+  })
+
+  it('does not publish the REST API of a CEM that uses S2 Connect', () => {
+    const cemConfig = { connection: 's2connect', pairingUrl: 'https://cem-host/pairing/', url: 'wss://old-cem/s2/ws/', credentials: { username: 'user', password: 'pass' } }
+    const { flowContext } = setupNode({ cem: 'cem-cfg-id' }, DEFAULT_RM_CONFIG, {}, cemConfig)
+
+    expect(flowContext.cemFlexInstructionUrl).toBeUndefined()
+    expect(flowContext.cemApiAuth).toBeUndefined()
   })
 
   it('does not set cemFlexInstructionUrl when cem reference is not configured', () => {

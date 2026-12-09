@@ -13,6 +13,14 @@ export interface S2WebSocketTransportOptions {
   reconnectInterval?: number
   maxReconnectInterval?: number
   headers?: Record<string, string>
+  /** Called before every connection attempt, instead of using url and headers, for a URL and
+   * credentials that are valid for one connection only (S2 Connect). */
+  resolveConnection?: () => Promise<S2WebSocketConnection>
+}
+
+export interface S2WebSocketConnection {
+  url: string
+  options: WebSocket.ClientOptions
 }
 
 /**
@@ -38,24 +46,29 @@ export class S2WebSocketTransport extends EventEmitter {
   private readonly _initialReconnectInterval: number
   private readonly _maxReconnectInterval: number
   private readonly _headers: Record<string, string> | undefined
+  private readonly _resolveConnection: (() => Promise<S2WebSocketConnection>) | undefined
   private _ws: WebSocket | null
   private _reconnectTimer: ReturnType<typeof setTimeout> | null
   private _heartbeatTimer: ReturnType<typeof setInterval> | null
   private _intentionalClose: boolean
+  // Counts connect() and disconnect() calls, so a connection resolved for an earlier one is dropped.
+  private _connectGeneration: number
   private _currentReconnectInterval: number
   private _isAlive: boolean
   private _lastContact: Date | null
 
-  constructor ({ url, reconnectInterval = 5000, maxReconnectInterval = 30000, headers }: S2WebSocketTransportOptions) {
+  constructor ({ url, reconnectInterval = 5000, maxReconnectInterval = 30000, headers, resolveConnection }: S2WebSocketTransportOptions) {
     super()
     this._url = url
     this._initialReconnectInterval = reconnectInterval
     this._maxReconnectInterval = maxReconnectInterval
     this._headers = headers
+    this._resolveConnection = resolveConnection
     this._ws = null
     this._reconnectTimer = null
     this._heartbeatTimer = null
     this._intentionalClose = false
+    this._connectGeneration = 0
     this._currentReconnectInterval = reconnectInterval
     this._isAlive = false
     this._lastContact = null
@@ -66,6 +79,7 @@ export class S2WebSocketTransport extends EventEmitter {
    */
   connect (): void {
     this._intentionalClose = false
+    this._connectGeneration++
     this._doConnect()
   }
 
@@ -74,6 +88,7 @@ export class S2WebSocketTransport extends EventEmitter {
    */
   disconnect (): void {
     this._intentionalClose = true
+    this._connectGeneration++
     this._stopHeartbeat()
     if (this._reconnectTimer) {
       clearTimeout(this._reconnectTimer)
@@ -112,10 +127,27 @@ export class S2WebSocketTransport extends EventEmitter {
   }
 
   private _doConnect (): void {
+    if (!this._resolveConnection) {
+      this._open(this._url, this._headers && { headers: this._headers })
+      return
+    }
+    const generation = this._connectGeneration
+    this._resolveConnection().then(({ url, options }) => {
+      if (generation === this._connectGeneration) this._open(url, options)
+    // Also catches the WebSocket constructor throwing, e.g. on a CEM-given URL it can't parse
+    }).catch((err: Error) => {
+      if (generation !== this._connectGeneration) return
+      this.emit('error', err)
+      // An error listener may have called disconnect().
+      if (generation === this._connectGeneration) this._scheduleReconnect()
+    })
+  }
+
+  private _open (url: string, options: WebSocket.ClientOptions | undefined): void {
     const WebSocket = loadWebSocket()
-    const ws = this._headers
-      ? new WebSocket(this._url, { headers: this._headers })
-      : new WebSocket(this._url)
+    const ws = options
+      ? new WebSocket(url, options)
+      : new WebSocket(url)
     this._ws = ws
 
     ws.on('open', () => {

@@ -181,6 +181,15 @@
           refreshActivePhase()
         }
         $('#node-input-transport').on('change', showTransportSection)
+        const refreshPairing = window.__s2Common.initS2ConnectPairing(RED, '#s2-resource-s2connect', '#node-input-cem', function () {
+          return {
+            id: $('#node-input-resourceId').val(),
+            brand: $('#node-input-manufacturer').val(),
+            modelName: $('#node-input-model').val(),
+            userDefinedName: $('#node-input-rmName').val()
+          }
+        })
+        $('#node-input-resourceId').on('change', refreshPairing)
         $('#node-input-dbusConfig').on('change', refreshActivePhase)
         showTransportSection()
 
@@ -720,6 +729,17 @@
       </div>
 
       <div id="s2-resource-transport-websocket-reconnect">
+        <div id="s2-resource-s2connect">
+          <div class="form-row">
+            <label><i class="fa fa-link"></i> Pairing</label>
+            <span class="s2-connect-state"></span>
+          </div>
+          <div class="form-row">
+            <label for="s2-resource-s2connect-code"><i class="fa fa-key"></i> Pairing code<i class="fa fa-info-circle tooltip-icon" data-tooltip="The pairing code the CEM shows, e.g. A0-ABC123. Pairs this resource with the CEM right away, also before a deploy. The Resource ID must be a UUID."></i></label>
+            <input type="text" id="s2-resource-s2connect-code" class="s2-connect-code" style="width: 40%">
+            <button type="button" class="red-ui-button s2-connect-pair">Pair</button>
+          </div>
+        </div>
         <div class="form-row">
           <label for="node-input-reconnectInterval"><i class="fa fa-refresh"></i> Reconnect<i class="fa fa-info-circle tooltip-icon" data-tooltip="Seconds to wait before reconnecting after the WebSocket connection drops."></i></label>
           <input type="number" id="node-input-reconnectInterval" min="1" step="1">
@@ -980,6 +1000,8 @@
 
   <h3>Connection tab</h3>
   <p><b>Transport: WebSocket</b> dials out to a CEM using the same <b>s2-cem-config</b> node <b>s2-websocket</b> uses - pick an existing one (or create a new one) to share a single CEM connection across multiple resources. <b>Transport: D-Bus</b> registers a Venus OS D-Bus service the same way the standalone <b>s2-dbus</b> node does, using an <b>s2-dbus-config</b> node - including its power-measurement relay (feed a reading to this node's input at any time, e.g. <code>{ payload: { 'Ac/Power': 1500 } }</code>, <code>{ payload: { values: 1500 } }</code>, or a <code>ModeInstruction</code>'s <code>commodityPower</code> when <code>values</code> is absent). <b>Transport: External</b> exposes a "to transport" output and accepts transport commands on this node's input instead, for wiring to anything else that speaks the transport-agnostic protocol.</p>
+
+  <p>With a CEM that uses <b>S2 Connect</b>, the Connection tab shows whether this resource is paired with the CEM. To pair it, enter the pairing code the CEM shows and click <b>Pair</b>. This works before a deploy. Until it is paired, the node shows <b>not paired</b>; while pairing, <b>pairing...</b>. The pairing survives a restart. If the CEM ends it, the node shows <b>not paired</b> again, and the resource must be paired again.</p>
 
   <h3>Resource Manager tab</h3>
   <p>The Resource Manager's identity and advertised capabilities - the same fields <b>s2-rm-config</b> exposes today, now inline on this node instead of a separate config node (a resource's identity isn't shared across resources the way a CEM connection is). Control Types and Power Meas. are shown here only for whatever the built-in Transport/Control type don't already determine: with <b>Control type: OMBC</b> or <b>FRBC</b>, <code>OPERATION_MODE_BASED_CONTROL</code> or <code>FILL_RATE_BASED_CONTROL</code> is advertised automatically instead of showing a checkbox; with <b>Transport: D-Bus</b>, Power Meas. is set on the D-Bus config node instead (it also determines the actual D-Bus property), not here - two independent pickers for the same thing would just drift out of sync. Otherwise, <b>Provides power measurement</b> (checked by default) reveals a 3-phase-symmetric/per-phase type selector; uncheck it for a resource that genuinely provides none. (<code>NOT_CONTROLABLE</code> is a separate checkbox on the Control Type tab, since it applies regardless of Control type.)</p>
