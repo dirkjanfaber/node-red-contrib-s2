@@ -156,9 +156,10 @@ export class S2CemSimulator {
   private _receive (rm: RmConnection, raw: string): void {
     const msg = parse(raw, this._onError)
     if (!msg) return
-    // Set before the message is logged, so the output tells which resource manager sent it
-    if (msg.message_type === MessageType.RESOURCE_MANAGER_DETAILS && typeof msg.resource_id === 'string') rm.resourceId = msg.resource_id
-    this._onMessage({ direction: 'received', resourceId: rm.resourceId, message: msg })
+    // The output names the resource ID that ResourceManagerDetails gives; the connection takes it
+    // only once the message proves valid.
+    const detailsId = msg.message_type === MessageType.RESOURCE_MANAGER_DETAILS && typeof msg.resource_id === 'string' ? msg.resource_id : undefined
+    this._onMessage({ direction: 'received', resourceId: detailsId ?? rm.resourceId, message: msg })
     if (msg.message_type === MessageType.RECEPTION_STATUS) return
     if (typeof msg.message_id !== 'string') throw new Error(`${msg.message_type} without message_id, not answered`)
 
@@ -167,13 +168,21 @@ export class S2CemSimulator {
       this._send(rm, makeReceptionStatus(msg.message_id, ReceptionStatusResult.INVALID_MESSAGE, (validation.errors ?? []).join('; ')))
       return
     }
+    if (detailsId !== undefined) rm.resourceId = detailsId
     this._send(rm, makeReceptionStatus(msg.message_id, ReceptionStatusResult.OK))
 
     switch (msg.message_type) {
-      case MessageType.HANDSHAKE:
+      case MessageType.HANDSHAKE: {
+        const offered = msg.supported_protocol_versions as string[]
+        if (!offered.includes(S2_MESSAGE_VERSION)) {
+          this._onWarn(`A resource manager offers S2 ${offered.join(', ')}, but the simulator speaks ${S2_MESSAGE_VERSION} only, so it closes the connection`)
+          rm.ws.close()
+          break
+        }
         this._send(rm, { message_type: MessageType.HANDSHAKE, message_id: generateId(), role: 'CEM', supported_protocol_versions: [S2_MESSAGE_VERSION] })
         this._send(rm, { message_type: MessageType.HANDSHAKE_RESPONSE, message_id: generateId(), selected_protocol_version: S2_MESSAGE_VERSION })
         break
+      }
       case MessageType.RESOURCE_MANAGER_DETAILS:
         this._dropOlderConnections(rm)
         this._selectOffered(rm, msg.available_control_types as string[])

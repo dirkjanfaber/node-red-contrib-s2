@@ -59,7 +59,7 @@
   <p>Set the CEM URL of the <b>s2-cem-config</b> to <code>ws://127.0.0.1:8765/</code>, with this node's port. The simulator listens on 127.0.0.1 only and ignores credentials. Several resource managers can connect at once.</p>
 
   <h3>What it does</h3>
-  <p>It answers every message with a <code>ReceptionStatus</code>: <code>OK</code>, or <code>INVALID_MESSAGE</code> with the schema errors if the message fails the S2 schema. It completes the handshake with protocol version 0.0.2-beta. After <code>ResourceManagerDetails</code> it selects the configured <b>Control type</b>, if the resource manager offers it. It keeps that selection while the resource manager still offers it. Instructions are only sent on input.</p>
+  <p>It answers every message with a <code>ReceptionStatus</code>: <code>OK</code>, or <code>INVALID_MESSAGE</code> with the schema errors if the message fails the S2 schema. It completes the handshake with protocol version 0.0.2-beta, and closes the connection with a warning when the resource manager does not offer that version. After <code>ResourceManagerDetails</code> it selects the configured <b>Control type</b>, if the resource manager offers it. It keeps that selection while the resource manager still offers it. Instructions are only sent on input.</p>
 
   <h3>Input</h3>
   <dl class="message-properties">

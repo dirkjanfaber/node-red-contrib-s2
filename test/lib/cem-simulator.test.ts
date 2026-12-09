@@ -8,6 +8,8 @@ import { S2ResourceManager } from '../../src/lib/s2/resource-manager'
 import { S2WebSocketTransport } from '../../src/lib/transport/websocket'
 import { ControlType } from '../../src/lib/s2/messages'
 import { NodeMessage } from '../../src/types/node-red'
+import WebSocket from 'ws'
+import { randomUUID } from 'crypto'
 
 jest.setTimeout(10_000)
 
@@ -215,6 +217,38 @@ describe('S2CemSimulator', () => {
     const answer = log.find(e => e.message.message_type === 'ReceptionStatus' && e.message.subject_message_id === details.message.message_id)
     expect(details.resourceId).toBe('rm-1')
     expect(answer?.resourceId).toBe('rm-1')
+  })
+
+  // A bare client, for messages S2ResourceManager would never send
+  async function rawClient (port: number): Promise<WebSocket> {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`)
+    await new Promise(resolve => ws.once('open', resolve))
+    return ws
+  }
+
+  it('takes the resource ID of a ResourceManagerDetails only when it is valid', async () => {
+    const port = await startSim()
+    const rm = connectRm(port, [OMBC])
+    await waitFor(() => selected(rm) !== undefined)
+    const ws = await rawClient(port)
+    ws.send(JSON.stringify({ message_type: 'ResourceManagerDetails', message_id: randomUUID(), resource_id: 'rm-x' }))
+    await waitFor(() => log.some(e => e.direction === 'sent' && e.message.status === 'INVALID_MESSAGE'))
+
+    expect(log.find(e => e.direction === 'received' && e.message.resource_id === 'rm-x')?.resourceId).toBe('rm-x')
+    expect(() => sim.handleCommand('Instruction', { operationModeId: 'mode-1' }, 'rm-x')).toThrow('No resource manager with resource ID rm-x')
+    // The invalid client has no resource ID, so the one valid resource manager is the target
+    sim.handleCommand('Instruction', { operationModeId: 'mode-1' })
+    await waitFor(() => received(rm, 'OMBC.Instruction') !== undefined)
+    ws.terminate()
+  })
+
+  it('closes the connection, with a warning, when the Handshake offers no version it speaks', async () => {
+    const ws = await rawClient(await startSim())
+    const closed = new Promise(resolve => ws.once('close', resolve))
+    ws.send(JSON.stringify({ message_type: 'Handshake', message_id: randomUUID(), role: 'RM', supported_protocol_versions: ['9.9.9'] }))
+    await closed
+    expect(warnings).toEqual([expect.stringContaining('offers S2 9.9.9, but the simulator speaks 0.0.2-beta only')])
+    expect(log.some(e => e.message.message_type === 'HandshakeResponse')).toBe(false)
   })
 
   it('sends to the new connection of a resource manager that reconnects before its old one closed', async () => {
