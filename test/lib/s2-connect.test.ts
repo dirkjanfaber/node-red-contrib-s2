@@ -322,6 +322,23 @@ describe('initiateSession', () => {
   })
 })
 
+describe('PairingStore', () => {
+  afterEach(() => jest.restoreAllMocks())
+
+  it('keeps writing when the system writes only part of the pairing', () => {
+    const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 's2-store-'))
+    const pairing = { pairingUrl: 'https://cem/', accessTokens: ['token'] } as unknown as Pairing
+    // A short write, as at a disk-space or file-size limit
+    jest.spyOn(fs, 'writeSync').mockImplementationOnce((fd: number, data: unknown) => fs.writeSync(fd, String(data).slice(0, 10)))
+    try {
+      new PairingStore(storeDir).save(RM.id, pairing)
+      expect(new PairingStore(storeDir).load(RM.id)).toEqual(pairing)
+    } finally {
+      fs.rmSync(storeDir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('pairing from the editor, then a WebSocket session', () => {
   let cem: MockCem
   afterEach(() => cem.close())

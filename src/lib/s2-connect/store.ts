@@ -41,7 +41,8 @@ export class PairingStore {
     fs.rmSync(`${file}.tmp`, { force: true })
     const fd = fs.openSync(`${file}.tmp`, 'w', 0o600)
     try {
-      fs.writeSync(fd, JSON.stringify(pairing, null, 2))
+      // writeSync may write only part of it, e.g. at a disk-space limit; writeFileSync writes it all or throws
+      fs.writeFileSync(fd, JSON.stringify(pairing, null, 2))
       fs.fsyncSync(fd)
     } finally {
       fs.closeSync(fd)
