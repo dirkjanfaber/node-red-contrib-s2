@@ -32,7 +32,8 @@ export = function (RED: NodeRedApp): void {
     }
 
     const simulator = new S2CemSimulator({
-      port: Number(config.port),
+      // No port, as in an imported flow that leaves it out, picks a free one
+      port: Number(config.port || 0),
       controlType: config.controlType,
       onMessage: ({ direction, resourceId, message }) => {
         node.send({ topic: message.message_type, payload: message, direction, resourceId })

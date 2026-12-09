@@ -270,6 +270,8 @@ describe('S2CemSimulator', () => {
     ['no resource manager is connected', [], 'Instruction', {}, 'No resource manager is connected'],
     ['the topic is unknown', [], 'Revoke', {}, 'Unknown topic Revoke'],
     ['executionTime is not a time', [OMBC], 'Instruction', { operationModeId: 'mode-1', executionTime: 'now' }, 'executionTime now is not a time'],
+    ['executionTime is neither a string nor a number', [OMBC], 'Instruction', { operationModeId: 'mode-1', executionTime: true }, 'executionTime true is not a time'],
+    ['a number would be null in JSON', [OMBC], 'Instruction', { operationModeId: 'mode-1', operationModeFactor: NaN }, 'OMBC.Instruction failed S2 schema validation, not sent'],
     ['a required field is missing', [OMBC], 'Instruction', {}, "OMBC.Instruction failed S2 schema validation, not sent: (root) must have required property 'operation_mode_id'"],
     ['the selected control type takes no instructions', [ControlType.NOT_CONTROLABLE], 'Instruction', {}, 'rm-1 has NO_SELECTION selected']
   ])('refuses a command when %s', async (_case, offered, topic, payload, error) => {

@@ -231,7 +231,9 @@ export class S2CemSimulator {
   private _instruction (rm: RmConnection, input: Record<string, unknown>): object {
     const messageType = INSTRUCTION_TYPES[rm.selectedControlType]
     if (!messageType) throw new Error(`Resource ${rm.resourceId} has ${rm.selectedControlType} selected, which takes no instructions from the simulator`)
-    const executionTime = new Date((input.executionTime as string | number | undefined) ?? Date.now())
+    const time = input.executionTime ?? Date.now()
+    // new Date(true) would be a valid time in 1970
+    const executionTime = new Date(typeof time === 'string' || typeof time === 'number' ? time : NaN)
     if (isNaN(executionTime.getTime())) throw new Error(`executionTime ${String(input.executionTime)} is not a time`)
     const instruction = {
       message_type: messageType,
@@ -278,11 +280,14 @@ export class S2CemSimulator {
   private _send (rm: RmConnection, msg: object): void {
     // ws drops a message sent on a closing socket without a word
     if (rm.ws.readyState !== rm.ws.OPEN) throw new Error(`Resource ${rm.resourceId}'s connection is closed, ${(msg as S2IncomingMessage).message_type} not sent`)
-    const validation = validateS2Message(msg)
+    // Validated as sent: JSON turns NaN and Infinity into null
+    const json = JSON.stringify(msg)
+    const sent = JSON.parse(json) as S2IncomingMessage
+    const validation = validateS2Message(sent)
     if (!validation.valid) {
-      throw new Error(`${(msg as S2IncomingMessage).message_type} failed S2 schema validation, not sent: ${(validation.errors ?? []).join('; ')}`)
+      throw new Error(`${sent.message_type} failed S2 schema validation, not sent: ${(validation.errors ?? []).join('; ')}`)
     }
-    rm.ws.send(JSON.stringify(msg))
-    this._onMessage({ direction: 'sent', resourceId: rm.resourceId, message: msg as S2IncomingMessage })
+    rm.ws.send(json)
+    this._onMessage({ direction: 'sent', resourceId: rm.resourceId, message: sent })
   }
 }
