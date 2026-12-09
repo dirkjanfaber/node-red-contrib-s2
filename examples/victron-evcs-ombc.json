@@ -207,7 +207,7 @@
         "type": "function",
         "z": "e5a1b2c3d4f70001",
         "name": "Charger control",
-        "func": "// OMBC instructions to the EV charger, in manual mode. Mode 0 is Off, mode 1 Charging.\n// Factor 0 is MIN_A, 1 is MAX_A: set them in the tab's environment variables.\nconst MIN_A = env.get('MIN_A')\nconst MAX_A = env.get('MAX_A')\n\nif (msg.topic !== 'ModeInstruction') return null\nif (msg.payload.index === 0) return [null, { payload: 0 }]\n// The current first, so the charger starts at the instructed current\nconst current = Math.round(MIN_A + msg.payload.factor * (MAX_A - MIN_A))\nreturn [{ payload: current }, { payload: 1 }]\n",
+        "func": "// OMBC instructions to the EV charger, in manual mode. Mode 0 is Off, mode 1 Charging.\n// Factor 0 is MIN_A, 1 is MAX_A: set them in the tab's environment variables.\nconst MIN_A = env.get('MIN_A')\nconst MAX_A = env.get('MAX_A')\n\nif (msg.topic !== 'ModeInstruction') return null\nif (msg.payload.index === 0) return [null, { payload: 0 }]\n// s2-resource gives index -1 for a mode it doesn't know: not a reason to start charging\nif (msg.payload.index !== 1) {\n    node.error(`Unknown operation mode ${msg.payload.id}: the charger stays as it is`, msg)\n    return null\n}\n// The current first, so the charger starts at the instructed current\nconst current = Math.round(MIN_A + msg.payload.factor * (MAX_A - MIN_A))\nreturn [{ payload: current }, { payload: 1 }]\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
