@@ -50,7 +50,7 @@
         "rmConfig": "b1a2c3d4e5f60003",
         "reconnectInterval": 5,
         "debug": true,
-        "x": 650,
+        "x": 180,
         "y": 220,
         "wires": [
             [
@@ -65,11 +65,11 @@
         "name": "RM - Boiler",
         "rmConfig": "b1a2c3d4e5f60003",
         "cem": "",
-        "x": 440,
+        "x": 420,
         "y": 220,
         "wires": [
             [
-                "b1a2c3d4e5f60005",
+                "b1a2c3d4e5f600a2",
                 "b1a2c3d4e5f60007"
             ],
             [
@@ -95,8 +95,8 @@
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 700,
-        "y": 140,
+        "x": 740,
+        "y": 80,
         "wires": []
     },
     {
@@ -112,8 +112,8 @@
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 700,
-        "y": 180,
+        "x": 740,
+        "y": 120,
         "wires": []
     },
     {
@@ -129,8 +129,8 @@
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 700,
-        "y": 260,
+        "x": 740,
+        "y": 160,
         "wires": []
     },
     {
@@ -155,8 +155,8 @@
         "checkall": "true",
         "repair": false,
         "outputs": 2,
-        "x": 460,
-        "y": 340,
+        "x": 960,
+        "y": 220,
         "wires": [
             [
                 "b1a2c3d4e5f6000c"
@@ -185,8 +185,8 @@
         "from": "",
         "to": "",
         "reg": false,
-        "x": 710,
-        "y": 320,
+        "x": 1260,
+        "y": 200,
         "wires": [
             []
         ]
@@ -210,8 +210,8 @@
         "from": "",
         "to": "",
         "reg": false,
-        "x": 720,
-        "y": 360,
+        "x": 1260,
+        "y": 240,
         "wires": [
             []
         ]
@@ -233,8 +233,8 @@
         "topic": "",
         "payload": "",
         "payloadType": "date",
-        "x": 190,
-        "y": 460,
+        "x": 160,
+        "y": 480,
         "wires": [
             [
                 "b1a2c3d4e5f6000f"
@@ -261,8 +261,8 @@
         "checkall": "true",
         "repair": false,
         "outputs": 2,
-        "x": 380,
-        "y": 460,
+        "x": 360,
+        "y": 480,
         "wires": [
             [
                 "b1a2c3d4e5f60010"
@@ -291,8 +291,8 @@
         "from": "",
         "to": "",
         "reg": false,
-        "x": 590,
-        "y": 440,
+        "x": 580,
+        "y": 460,
         "wires": [
             [
                 "b1a2c3d4e5f60012"
@@ -318,8 +318,8 @@
         "from": "",
         "to": "",
         "reg": false,
-        "x": 570,
-        "y": 480,
+        "x": 580,
+        "y": 500,
         "wires": [
             [
                 "b1a2c3d4e5f60012"
@@ -338,11 +338,11 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 800,
-        "y": 460,
+        "x": 820,
+        "y": 480,
         "wires": [
             [
-                "b1a2c3d4e5f60006",
+                "b1a2c3d4e5f600b1",
                 "b1a2c3d4e5f60013"
             ]
         ]
@@ -360,7 +360,7 @@
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 810,
+        "x": 1080,
         "y": 520,
         "wires": []
     },
@@ -377,15 +377,15 @@
         "z": "b1a2c3d4e5f60001",
         "name": "OMBC - Boiler",
         "ombcConfig": "b1a2c3d4e5f60014",
-        "x": 670,
-        "y": 300,
+        "x": 680,
+        "y": 220,
         "wires": [
             [
                 "b1a2c3d4e5f6000b",
                 "b1a2c3d4e5f60016"
             ],
             [
-                "b1a2c3d4e5f60006"
+                "b1a2c3d4e5f600a6"
             ]
         ]
     },
@@ -434,11 +434,114 @@
         "from": "",
         "to": "",
         "reg": false,
-        "x": 690,
-        "y": 380,
+        "x": 1020,
+        "y": 300,
+        "wires": [
+            [
+                "b1a2c3d4e5f600a4"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600a1",
+        "type": "junction",
+        "z": "b1a2c3d4e5f60001",
+        "x": 80,
+        "y": 160,
+        "wires": [
+            [
+                "b1a2c3d4e5f60005"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600a2",
+        "type": "junction",
+        "z": "b1a2c3d4e5f60001",
+        "x": 520,
+        "y": 120,
+        "wires": [
+            [
+                "b1a2c3d4e5f600a1"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600a3",
+        "type": "junction",
+        "z": "b1a2c3d4e5f60001",
+        "x": 560,
+        "y": 400,
         "wires": [
             [
                 "b1a2c3d4e5f60015"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600a4",
+        "type": "junction",
+        "z": "b1a2c3d4e5f60001",
+        "x": 1240,
+        "y": 360,
+        "wires": [
+            [
+                "b1a2c3d4e5f600a3"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600a5",
+        "type": "junction",
+        "z": "b1a2c3d4e5f60001",
+        "x": 300,
+        "y": 310,
+        "wires": [
+            [
+                "b1a2c3d4e5f60006"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600a6",
+        "type": "junction",
+        "z": "b1a2c3d4e5f60001",
+        "x": 790,
+        "y": 270,
+        "wires": [
+            [
+                "b1a2c3d4e5f600a5"
+            ]
+        ]
+    },
+    {
+        "id": "b1a2c3d4e5f600b1",
+        "type": "link out",
+        "z": "b1a2c3d4e5f60001",
+        "name": "power report",
+        "l": true,
+        "mode": "link",
+        "links": [
+            "b1a2c3d4e5f600b2"
+        ],
+        "x": 1100,
+        "y": 440,
+        "wires": []
+    },
+    {
+        "id": "b1a2c3d4e5f600b2",
+        "type": "link in",
+        "z": "b1a2c3d4e5f60001",
+        "name": "power report",
+        "l": true,
+        "links": [
+            "b1a2c3d4e5f600b1"
+        ],
+        "x": 170,
+        "y": 330,
+        "wires": [
+            [
+                "b1a2c3d4e5f600a5"
             ]
         ]
     }

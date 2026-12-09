@@ -50,7 +50,7 @@
         "name": "",
         "dbusConfig": "f7a1c2d3e4b50004",
         "debug": true,
-        "x": 690,
+        "x": 180,
         "y": 160,
         "wires": [
             [
@@ -65,11 +65,11 @@
         "name": "RM - Heat pump",
         "rmConfig": "f7a1c2d3e4b50003",
         "cem": "",
-        "x": 460,
+        "x": 420,
         "y": 160,
         "wires": [
             [
-                "f7a1c2d3e4b50005"
+                "f7a1c2d3e4b500a2"
             ],
             [
                 "f7a1c2d3e4b50007"
@@ -82,15 +82,15 @@
         "z": "f7a1c2d3e4b50001",
         "name": "",
         "frbcConfig": "f7a1c2d3e4b50008",
-        "x": 470,
-        "y": 260,
+        "x": 660,
+        "y": 160,
         "wires": [
             [
                 "f7a1c2d3e4b50009",
                 "f7a1c2d3e4b5000a"
             ],
             [
-                "f7a1c2d3e4b50006"
+                "f7a1c2d3e4b500a4"
             ]
         ]
     },
@@ -114,8 +114,8 @@
         "targetType": "full",
         "statusVal": "",
         "statusType": "auto",
-        "x": 720,
-        "y": 240,
+        "x": 940,
+        "y": 120,
         "wires": []
     },
     {
@@ -130,14 +130,14 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 480,
-        "y": 360,
+        "x": 940,
+        "y": 200,
         "wires": [
             [
-                "f7a1c2d3e4b50007"
+                "f7a1c2d3e4b500a6"
             ],
             [
-                "f7a1c2d3e4b50007"
+                "f7a1c2d3e4b500a6"
             ]
         ]
     },
@@ -157,11 +157,83 @@
         "once": true,
         "onceDelay": "1",
         "topic": "tick",
-        "x": 250,
-        "y": 360,
+        "x": 740,
+        "y": 60,
         "wires": [
             [
                 "f7a1c2d3e4b5000a"
+            ]
+        ]
+    },
+    {
+        "id": "f7a1c2d3e4b500a1",
+        "type": "junction",
+        "z": "f7a1c2d3e4b50001",
+        "x": 80,
+        "y": 120,
+        "wires": [
+            [
+                "f7a1c2d3e4b50005"
+            ]
+        ]
+    },
+    {
+        "id": "f7a1c2d3e4b500a2",
+        "type": "junction",
+        "z": "f7a1c2d3e4b50001",
+        "x": 540,
+        "y": 80,
+        "wires": [
+            [
+                "f7a1c2d3e4b500a1"
+            ]
+        ]
+    },
+    {
+        "id": "f7a1c2d3e4b500a3",
+        "type": "junction",
+        "z": "f7a1c2d3e4b50001",
+        "x": 300,
+        "y": 260,
+        "wires": [
+            [
+                "f7a1c2d3e4b50006"
+            ]
+        ]
+    },
+    {
+        "id": "f7a1c2d3e4b500a4",
+        "type": "junction",
+        "z": "f7a1c2d3e4b50001",
+        "x": 780,
+        "y": 220,
+        "wires": [
+            [
+                "f7a1c2d3e4b500a3"
+            ]
+        ]
+    },
+    {
+        "id": "f7a1c2d3e4b500a5",
+        "type": "junction",
+        "z": "f7a1c2d3e4b50001",
+        "x": 540,
+        "y": 320,
+        "wires": [
+            [
+                "f7a1c2d3e4b50007"
+            ]
+        ]
+    },
+    {
+        "id": "f7a1c2d3e4b500a6",
+        "type": "junction",
+        "z": "f7a1c2d3e4b50001",
+        "x": 1080,
+        "y": 280,
+        "wires": [
+            [
+                "f7a1c2d3e4b500a5"
             ]
         ]
     }

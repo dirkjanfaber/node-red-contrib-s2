@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `s2-frbc` accepts a `PowerMeasurement` on its input, as `s2-ombc` does. (#125)
 - `s2-cem-sim`: a CEM simulator, to test a resource manager flow without a real CEM. Point an `s2-cem-config` at `ws://127.0.0.1:<port>/`. It selects OMBC, FRBC or PEBC, sends instructions on input, and outputs every S2 message it receives and sends. WebSocket only, so not for `s2-dbus`. New example: `cem-simulator-quickstart`. (#127)
 
+### Changed
+
+- Examples `boiler-ombc-demo`, `frbc-quickstart`, `s2-dbus-quickstart` and `s2-resource-frbc-boiler`: wires that go back to an earlier node run in lanes, so they no longer merge with other wires or pass behind nodes and their status.
+
 ### Fixed
 
 - `s2-dbus` and `s2-resource` with Transport: D-Bus did not set a power reading sent as `values` in the S2 shape (`[{ commodity_quantity, value }]`), which `s2-ombc` accepts, and warned instead. With built-in FRBC the reading was lost. They now take it, and warn when no entry matches the configured Power Meas. (#125)

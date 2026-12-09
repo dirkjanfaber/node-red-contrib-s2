@@ -93,6 +93,8 @@ Import any of these from the Node-RED palette manager's "Import Examples" menu (
 | `cem-simulator-quickstart` | The boiler of `s2-resource-quickstart` connected to **s2-cem-sim** instead of a real CEM, with inject nodes that send OMBC instructions and a Debug node that shows all S2 traffic. |
 | `pebc-instruction-tester` | A standalone tester (no S2 nodes involved) that POSTs `PEBC.Instruction` bodies to a real CEM's REST API, which passes them on to the resource manager. To test **s2-pebc** without a CEM, use **s2-cem-sim**. |
 
+In these flows, a message that goes back to an earlier node, such as from **s2-rm** to its transport or from a control-type node to **s2-rm**, runs through two junctions 40 px apart vertically. The wire between them then runs straight, in a lane above the nodes for the transport and below them for the rest, so it can't merge with another wire or pass behind a node.
+
 ## One resource ID per resource
 
 A CEM tells resources apart by their resource ID alone, so every `s2-resource` (and every `s2-rm-config`) needs its own. The editor takes care of this: a node from the palette gets an ID straight away, and a copy-pasted `s2-resource` or a flow or example imported again with "Import copy" gets a new one, while a cut-and-paste keeps its ID so the CEM keeps its settings for that resource (for GX Opportunity Loads: its priority).
