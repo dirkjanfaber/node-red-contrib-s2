@@ -1,0 +1,490 @@
+[
+    {
+        "id": "e5a1b2c3d4f80001",
+        "type": "tab",
+        "label": "S2 - Victron ESS grid envelope (PEBC)",
+        "disabled": false,
+        "info": "A Victron ESS system as a PEBC resource at the grid connection, tested against the s2-cem-sim CEM simulator. The CEM's power envelope is applied to the ESS grid setpoint and the feed-in limit.\n\n**Prerequisites**\n- A GX device (or the Venus OS container) with ESS, in mode **Optimized** or **Keep batteries charged** (not External control), with a grid meter.\n- For an envelope that asks for export: feed-in of excess PV enabled (Settings > ESS > Grid feed-in).\n\n**How it works**\nSigns follow S2 and the ESS grid setpoint alike: positive is import from the grid, negative is export (ESS manual, section 5.12; ESS mode 2 and 3, section 2.3).\n- **Grid setpoint** (`/Settings/CGwacs/AcPowerSetPoint`): your normal setpoint, clamped to the envelope. An envelope of at most -2000 W makes it -2000 W; one of at least 1000 W makes it 1000 W.\n- **Feed-in limit** (`/Settings/CGwacs/MaxFeedInPower`): the envelope's lower bound as a limit, so excess PV can't export more than the envelope allows (ESS manual, section 5.13; -1 is no limit).\n- The feed-in limit never goes above NORMAL_MAX_FEED_IN, and the setpoint never asks for more export than that: a feed-in limit the grid code requires holds during an envelope too.\n- An envelope applies only while the CEM is connected and has PEBC selected. When it ends, or the CEM disconnects or selects another control type, both go back to NORMAL_SETPOINT and NORMAL_MAX_FEED_IN. Until the flow has applied an envelope it writes nothing, so a deploy leaves the installer's settings as they are.\n- Both are settings, so they keep the envelope's values when Node-RED stops during an envelope. If the CEM doesn't come back after a restart, set them back under Settings > ESS.\n- The power measurement is the grid power per phase, `/Ac/Grid/L1..L3/Power`, sent at most every 5 seconds.\n\nThe ESS holds the grid power at the setpoint only while the battery can: when it is full, empty or at its limits, the grid power leaves the envelope. The import side has no hard limit here; peak shaving can add one.\n\n**Adapt**\nSet NORMAL_SETPOINT and NORMAL_MAX_FEED_IN in the function node to the site's own ESS settings, including a feed-in limit the grid code requires: the flow writes them back when an envelope ends. Set the grid fuse in the s2-pebc-config.\n\nDeploy, and click an inject node to send a power envelope from the simulated CEM. It lasts one minute. Send the next one once it has ended: s2-pebc keeps an envelope that is active until it ends.",
+        "env": []
+    },
+    {
+        "id": "e5a1b2c3d4f80002",
+        "type": "comment",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Writes the ESS grid setpoint and feed-in limit - see this tab's description",
+        "info": "",
+        "x": 300,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f80003",
+        "type": "comment",
+        "z": "e5a1b2c3d4f80001",
+        "name": "CEM: listens on ws://127.0.0.1:8770/, selects PEBC",
+        "info": "",
+        "x": 240,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f80004",
+        "type": "inject",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Export at most 1000 W",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"lowerLimit\": -1000, \"upperLimit\": 17250, \"duration\": 60000}",
+        "payloadType": "json",
+        "x": 160,
+        "y": 160,
+        "wires": [
+            [
+                "e5a1b2c3d4f80007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80005",
+        "type": "inject",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Export at least 2000 W",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"lowerLimit\": -17250, \"upperLimit\": -2000, \"duration\": 60000}",
+        "payloadType": "json",
+        "x": 160,
+        "y": 200,
+        "wires": [
+            [
+                "e5a1b2c3d4f80007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80006",
+        "type": "inject",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Import at least 1000 W",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            },
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "Instruction",
+        "payload": "{\"lowerLimit\": 1000, \"upperLimit\": 17250, \"duration\": 60000}",
+        "payloadType": "json",
+        "x": 160,
+        "y": 240,
+        "wires": [
+            [
+                "e5a1b2c3d4f80007"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80007",
+        "type": "s2-cem-sim",
+        "z": "e5a1b2c3d4f80001",
+        "name": "",
+        "port": 8770,
+        "controlType": "POWER_ENVELOPE_BASED_CONTROL",
+        "x": 420,
+        "y": 200,
+        "wires": [
+            [
+                "e5a1b2c3d4f80008"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80008",
+        "type": "debug",
+        "z": "e5a1b2c3d4f80001",
+        "name": "S2 messages",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f80009",
+        "type": "comment",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Resource: the grid connection, PEBC over WebSocket",
+        "info": "",
+        "x": 240,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f8000a",
+        "type": "s2-websocket",
+        "z": "e5a1b2c3d4f80001",
+        "name": "",
+        "cem": "e5a1b2c3d4f80020",
+        "rmConfig": "e5a1b2c3d4f80021",
+        "reconnectInterval": 5,
+        "debug": false,
+        "x": 130,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f8000b"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f8000b",
+        "type": "s2-rm",
+        "z": "e5a1b2c3d4f80001",
+        "name": "RM - ESS grid",
+        "rmConfig": "e5a1b2c3d4f80021",
+        "cem": "",
+        "x": 310,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f8000a"
+            ],
+            [
+                "e5a1b2c3d4f8000c",
+                "e5a1b2c3d4f8000d"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f8000c",
+        "type": "s2-pebc",
+        "z": "e5a1b2c3d4f80001",
+        "name": "",
+        "pebcConfig": "e5a1b2c3d4f80022",
+        "x": 480,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f8000d"
+            ],
+            [],
+            [
+                "e5a1b2c3d4f8000b"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f8000d",
+        "type": "function",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Envelope to ESS",
+        "func": "// The active PEBC envelope to the ESS grid setpoint and feed-in limit, while the CEM is connected.\n// Positive is import from the grid, negative export: see the tab's description.\nconst NORMAL_SETPOINT = 50 // W: your grid setpoint, as set under Settings > ESS\nconst NORMAL_MAX_FEED_IN = -1 // W: your feed-in limit, as set under Settings > ESS; -1 is no limit\n\n// From s2-rm: whether the CEM is connected and has PEBC selected. From s2-pebc: the active envelope,\n// also one restored on deploy.\nif (msg.topic === 'Connected' || msg.topic === 'Disconnected') {\n    context.set('connected', msg.topic === 'Connected')\n    context.set('selected', false)\n} else if (msg.topic === 'SelectControlType') {\n    context.set('selected', msg.payload.control_type === 'POWER_ENVELOPE_BASED_CONTROL')\n} else if (msg.payload && typeof msg.payload === 'object' && 'lowerBound' in msg.payload) {\n    context.set('envelope', msg.payload)\n} else {\n    return null\n}\nconst envelope = context.get('envelope')\n// With a persistent context store, an envelope may have ended while Node-RED was stopped\nconst current = !!envelope && (envelope.lowerBound !== null || envelope.upperBound !== null) && !(Date.parse(envelope.endTime) <= Date.now())\nconst active = context.get('connected') === true && context.get('selected') === true && current\n\nif (!active) {\n    // Only after this flow changed them: otherwise the installer's values stay as they are\n    if (!context.get('applied')) return null\n    context.set('applied', false)\n    node.status({ text: 'no envelope: normal values' })\n    return [{ payload: NORMAL_SETPOINT }, { payload: NORMAL_MAX_FEED_IN }]\n}\n\nconst { lowerBound, upperBound } = envelope\n// Never more export than the site's own limit, e.g. one the grid code requires\nconst limit = NORMAL_MAX_FEED_IN < 0 ? Infinity : NORMAL_MAX_FEED_IN\nlet setpoint = NORMAL_SETPOINT\nif (upperBound !== null) setpoint = Math.min(setpoint, upperBound)\nif (lowerBound !== null) setpoint = Math.max(setpoint, lowerBound)\nsetpoint = Math.max(setpoint, -limit)\nconst maxFeedIn = lowerBound === null ? NORMAL_MAX_FEED_IN : Math.min(limit, Math.max(0, -lowerBound))\n\ncontext.set('applied', true)\nnode.status({ text: `setpoint ${Math.round(setpoint)} W, feed-in max ${Math.round(maxFeedIn)} W` })\nreturn [{ payload: Math.round(setpoint) }, { payload: Math.round(maxFeedIn) }]\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 680,
+        "y": 360,
+        "wires": [
+            [
+                "e5a1b2c3d4f8000e"
+            ],
+            [
+                "e5a1b2c3d4f8000f"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f8000e",
+        "type": "victron-output-ess",
+        "z": "e5a1b2c3d4f80001",
+        "service": "com.victronenergy.settings",
+        "path": "/Settings/CGwacs/AcPowerSetPoint",
+        "serviceObj": {
+            "service": "com.victronenergy.settings",
+            "name": "Venus settings",
+            "communityTag": "ess"
+        },
+        "pathObj": {
+            "path": "/Settings/CGwacs/AcPowerSetPoint",
+            "type": "integer",
+            "name": "Grid set-point (W)",
+            "mode": "both"
+        },
+        "name": "Grid setpoint",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 0,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 900,
+        "y": 340,
+        "initial": "",
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f8000f",
+        "type": "victron-output-ess",
+        "z": "e5a1b2c3d4f80001",
+        "service": "com.victronenergy.settings",
+        "path": "/Settings/CGwacs/MaxFeedInPower",
+        "serviceObj": {
+            "service": "com.victronenergy.settings",
+            "name": "Venus settings",
+            "communityTag": "ess"
+        },
+        "pathObj": {
+            "path": "/Settings/CGwacs/MaxFeedInPower",
+            "type": "integer",
+            "name": "Maximum System Grid Feed In (W)",
+            "mode": "both"
+        },
+        "name": "Maximum feed-in",
+        "onlyChanges": true,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 0,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 910,
+        "y": 380,
+        "initial": "",
+        "wires": []
+    },
+    {
+        "id": "e5a1b2c3d4f80011",
+        "type": "victron-input-system",
+        "z": "e5a1b2c3d4f80001",
+        "service": "com.victronenergy.system",
+        "path": "/Ac/Grid/L1/Power",
+        "serviceObj": {
+            "service": "com.victronenergy.system",
+            "name": "Venus system",
+            "communityTag": "system"
+        },
+        "pathObj": {
+            "path": "/Ac/Grid/L1/Power",
+            "type": "float",
+            "name": "Grid L1 (W)"
+        },
+        "name": "L1",
+        "onlyChanges": false,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 130,
+        "y": 440,
+        "wires": [
+            [
+                "e5a1b2c3d4f80014"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80012",
+        "type": "victron-input-system",
+        "z": "e5a1b2c3d4f80001",
+        "service": "com.victronenergy.system",
+        "path": "/Ac/Grid/L2/Power",
+        "serviceObj": {
+            "service": "com.victronenergy.system",
+            "name": "Venus system",
+            "communityTag": "system"
+        },
+        "pathObj": {
+            "path": "/Ac/Grid/L2/Power",
+            "type": "float",
+            "name": "Grid L2 (W)"
+        },
+        "name": "L2",
+        "onlyChanges": false,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 130,
+        "y": 480,
+        "wires": [
+            [
+                "e5a1b2c3d4f80014"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80013",
+        "type": "victron-input-system",
+        "z": "e5a1b2c3d4f80001",
+        "service": "com.victronenergy.system",
+        "path": "/Ac/Grid/L3/Power",
+        "serviceObj": {
+            "service": "com.victronenergy.system",
+            "name": "Venus system",
+            "communityTag": "system"
+        },
+        "pathObj": {
+            "path": "/Ac/Grid/L3/Power",
+            "type": "float",
+            "name": "Grid L3 (W)"
+        },
+        "name": "L3",
+        "onlyChanges": false,
+        "roundValues": "no",
+        "rateLimit": 0,
+        "outputs": 1,
+        "conditionalMode": false,
+        "condition1Operator": ">",
+        "condition1HysteresisEnabled": false,
+        "condition2Enabled": false,
+        "condition2Service": "",
+        "condition2Path": "",
+        "condition2Operator": ">",
+        "logicOperator": "AND",
+        "outputTrue": "true",
+        "outputFalse": "false",
+        "outputOnChange": false,
+        "debounce": 2000,
+        "x": 130,
+        "y": 520,
+        "wires": [
+            [
+                "e5a1b2c3d4f80014"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80014",
+        "type": "function",
+        "z": "e5a1b2c3d4f80001",
+        "name": "Grid power",
+        "func": "// The grid power per phase, sent with each L1 reading, at most every 5 s.\n// The input nodes' names, L1, L2 and L3, are their msg.topic: keep them. A single-phase system only has L1.\nconst phases = context.get('phases') || {}\nif (typeof msg.payload === 'number') phases[msg.topic] = msg.payload\nelse delete phases[msg.topic] // no valid reading\ncontext.set('phases', phases)\n\nconst now = Date.now()\nif (msg.topic !== 'L1' || phases.L1 === undefined || now - (context.get('sent') || 0) < 4500) return null\ncontext.set('sent', now)\nreturn {\n    payload: {\n        command: 'PowerMeasurement',\n        cemId: 'cem', // the id s2-websocket gives its CEM\n        values: ['L1', 'L2', 'L3']\n            .filter((phase) => phases[phase] !== undefined)\n            .map((phase) => ({ commodity_quantity: `ELECTRIC.POWER.${phase}`, value: Math.round(phases[phase]) }))\n    }\n}\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 480,
+        "wires": [
+            [
+                "e5a1b2c3d4f8000b",
+                "e5a1b2c3d4f8000c"
+            ]
+        ]
+    },
+    {
+        "id": "e5a1b2c3d4f80020",
+        "type": "s2-cem-config",
+        "name": "CEM simulator :8770",
+        "url": "ws://127.0.0.1:8770/",
+        "apiPrefix": ""
+    },
+    {
+        "id": "e5a1b2c3d4f80021",
+        "type": "s2-rm-config",
+        "name": "S2 RM ESS grid",
+        "resourceId": "1acc2298-0868-40e6-aa02-08f7282688f0",
+        "rmName": "RM: ESS grid connection",
+        "roles": "ENERGY_CONSUMER,ENERGY_PRODUCER,ENERGY_STORAGE",
+        "controlTypes": "POWER_ENVELOPE_BASED_CONTROL",
+        "serialNumber": "",
+        "manufacturer": "Victron Energy",
+        "model": "ESS (Node-RED)",
+        "firmwareVersion": "1.0.0",
+        "providesPowerMeasurement": "L1_L2_L3",
+        "providesForecast": false,
+        "instructionPollIntervalMs": 2000,
+        "skipInstructionStatus": false
+    },
+    {
+        "id": "e5a1b2c3d4f80022",
+        "type": "s2-pebc-config",
+        "name": "Grid 3x25A",
+        "gridConnection": "3x25A",
+        "customMaxPowerW": "",
+        "constraints": ""
+    }
+]

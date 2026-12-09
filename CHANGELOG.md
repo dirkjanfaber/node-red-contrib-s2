@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - S2 Connect pairing for `s2-resource` and `s2-websocket`. Set `Connection: S2 Connect` and the CEM's pairing URL in `s2-cem-config`, then pair a resource with the pairing code the CEM shows. Each session then starts with S2 Connect's session initiation and no Handshake. The pairing survives a restart. (#131)
 - Example `cem-simulator-dashboard`: a simulated battery and `s2-cem-sim` on a Node-RED Dashboard 2.0 page, to send instructions and see the state of charge. Needs `@flowfuse/node-red-dashboard`; the package itself doesn't depend on it. (#128)
 - `s2-cem-sim`: a `PriceProfile` input replays a day-ahead price profile. At each price, OMBC and FRBC resources get the mode that consumes the most electric power when cheap and the least when expensive. **Speed** replays a day in minutes. New example: `cem-simulator-price-replay`. (#129)
+- Examples with node-red-contrib-victron, each against `s2-cem-sim`: `victron-ess-battery-frbc` (an ESS battery as FRBC, on the Multi's AC power setpoint), `victron-evcs-ombc` (an EV Charging Station as OMBC) and `victron-ess-grid-pebc` (a PEBC envelope on the ESS grid setpoint and feed-in limit). They need a GX device or the Venus OS container. (#130)
 
 ### Fixed
 
