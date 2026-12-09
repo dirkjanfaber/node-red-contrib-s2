@@ -436,6 +436,8 @@ export class OMBCController {
       }
     }
     this.setPersistedStatus(cemId, status)
+    // The device's mode, also for this CEM's next selection of OMBC: deselecting clears its status.
+    this.setDefaultStatus({ activeOperationModeId: modeId, operationModeFactor })
     state.awaitingConfirmation = false
     this.opts.onStatus({ fill: 'green', shape: 'dot', text: `Confirmed: ${this.modeLabelOrId(modeId)}` })
     this.opts.onSendCommand({ payload: { command: 'UpdateStatus', cemId, controlType: ControlType.OMBC, ombc: status } })
