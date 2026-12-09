@@ -9,7 +9,7 @@ import {
   makeReceptionStatus,
   generateId,
   parse,
-  S2_PROTOCOL_VERSION
+  S2_MESSAGE_VERSION
 } from './messages'
 import { validateS2Message } from './schema-validation'
 
@@ -171,8 +171,8 @@ export class S2CemSimulator {
 
     switch (msg.message_type) {
       case MessageType.HANDSHAKE:
-        this._send(rm, { message_type: MessageType.HANDSHAKE, message_id: generateId(), role: 'CEM', supported_protocol_versions: [S2_PROTOCOL_VERSION] })
-        this._send(rm, { message_type: MessageType.HANDSHAKE_RESPONSE, message_id: generateId(), selected_protocol_version: S2_PROTOCOL_VERSION })
+        this._send(rm, { message_type: MessageType.HANDSHAKE, message_id: generateId(), role: 'CEM', supported_protocol_versions: [S2_MESSAGE_VERSION] })
+        this._send(rm, { message_type: MessageType.HANDSHAKE_RESPONSE, message_id: generateId(), selected_protocol_version: S2_MESSAGE_VERSION })
         break
       case MessageType.RESOURCE_MANAGER_DETAILS:
         this._dropOlderConnections(rm)
