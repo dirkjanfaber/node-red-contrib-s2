@@ -1,21 +1,32 @@
 import https from 'https'
 import { createHash, X509Certificate } from 'crypto'
-import type { ConnectionOptions, DetailedPeerCertificate, TLSSocket } from 'tls'
+import { checkServerIdentity } from 'tls'
+import type { ConnectionOptions, DetailedPeerCertificate, PeerCertificate, TLSSocket } from 'tls'
 
 const REQUEST_TIMEOUT_MS = 10000
 
 /**
  * Which server certificate to accept: any, while pairing has yet to prove who the server is, or
- * one from the CA pinned at pairing. Without a pinned CA, the public CAs.
+ * one from the CA pinned at pairing. Without a pinned CA, the public CAs. With a fingerprint, only
+ * that certificate: the one pairing saw first.
  */
-export type Trust = 'first-use' | { ca?: string }
+export type Trust = 'first-use' | { ca?: string, fingerprint?: Buffer }
 
 export function tlsOptions (trust: Trust): ConnectionOptions {
   if (trust === 'first-use') return { rejectUnauthorized: false }
+  const { ca, fingerprint } = trust
   // Deviates from S2 Connect, which also checks the host name: a LAN CEM can be reached by an
   // address its certificate does not name, as with resflex-open-s2-hems-connector, whose
   // certificate names only localhost. The CA pinned for this one pairing authenticates it.
-  return trust.ca ? { ca: trust.ca, checkServerIdentity: () => undefined } : {}
+  const checkName = ca ? () => undefined : checkServerIdentity
+  if (!fingerprint) return ca ? { ca, checkServerIdentity: checkName } : {}
+  return {
+    ...(ca && { ca }),
+    // Checked in the TLS handshake, so a request is never sent to another server
+    checkServerIdentity: (host: string, cert: PeerCertificate) => cert.raw && createHash('sha256').update(cert.raw).digest().equals(fingerprint)
+      ? checkName(host, cert)
+      : new Error('The CEM changed its certificate during pairing')
+  }
 }
 
 export interface JsonResponse {

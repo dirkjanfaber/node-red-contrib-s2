@@ -225,6 +225,8 @@ window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) 
   }
 
   $pair.on('click', function () {
+    const id = rm().id
+    const pairingUrl = cem().pairingUrl
     pairing = true
     $state.text('Pairing...')
     $pair.prop('disabled', true)
@@ -232,16 +234,25 @@ window.__s2Common.initS2ConnectPairing = function (RED, section, cemSelect, rm) 
       url: apiUrl + 'pair',
       type: 'POST',
       contentType: 'application/json',
-      data: JSON.stringify({ pairingUrl: cem().pairingUrl, pairingCode: $code.val(), rm: rm() })
+      data: JSON.stringify({ pairingUrl: pairingUrl, pairingCode: $code.val(), rm: rm() })
     }).done(function (result) {
       $code.val('')
+      if (changed()) return
       showPaired(result.server)
     }).fail(function (xhr) {
+      if (changed()) return
       $state.text('Pairing failed: ' + ((xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText))
     }).always(function () {
       pairing = false
       $pair.prop('disabled', false)
+      // The result is for another resource ID or CEM than the dialog now shows: show this one's
+      if (changed()) refresh()
     })
+
+    function changed () {
+      const now = cem()
+      return rm().id !== id || !now || now.pairingUrl !== pairingUrl
+    }
   })
   $(cemSelect).on('change', refresh)
   refresh()

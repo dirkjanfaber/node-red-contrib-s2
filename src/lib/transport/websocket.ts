@@ -134,7 +134,8 @@ export class S2WebSocketTransport extends EventEmitter {
     const generation = this._connectGeneration
     this._resolveConnection().then(({ url, options }) => {
       if (generation === this._connectGeneration) this._open(url, options)
-    }, (err: Error) => {
+    // Also catches the WebSocket constructor throwing, e.g. on a CEM-given URL it can't parse
+    }).catch((err: Error) => {
       if (generation !== this._connectGeneration) return
       this.emit('error', err)
       // An error listener may have called disconnect().

@@ -130,8 +130,17 @@ export = function (RED: NodeRedApp): void {
     // the protocol (wss->https, ws->http) to get the REST API base URL.
     if (config.cem) {
       const cemConfig = RED.nodes.getNode(config.cem) as S2CemConfigNode | null
-      // With S2 Connect, url and credentials are left over from WebSocket mode, maybe for another CEM.
-      if (cemConfig && cemConfig.url && cemConfig.connection !== 's2connect') {
+      if (cemConfig?.connection === 's2connect') {
+        // url and credentials are left over from WebSocket mode, maybe for another CEM. Flow context
+        // outlives a deploy, so drop what this RM published then: only when the URL is this RM's,
+        // as the keys are per tab and another RM on it may have set them.
+        const flow = node.context().flow
+        const published = flow.get('cemFlexInstructionUrl')
+        if (typeof published === 'string' && published.includes(`/resource_managers/${rmDetails.resourceId}/`)) {
+          flow.set('cemFlexInstructionUrl', undefined)
+          flow.set('cemApiAuth', undefined)
+        }
+      } else if (cemConfig && cemConfig.url) {
         const wsUrl = new URL(cemConfig.url)
         const restProtocol = wsUrl.protocol === 'wss:' ? 'https:' : 'http:'
         const apiPrefix = cemConfig.apiPrefix || ''

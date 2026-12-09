@@ -69,10 +69,17 @@ export async function pair (pairingUrl: string, pairingCode: string, client: Nod
 
   const versions = await requestJson('GET', pairingUrl, 'first-use')
   const api = versionedUrl(pairingUrl, versions)
-  async function post (operation: string, body: unknown, bearer?: string): Promise<JsonResponse> {
-    const res = await requestJson('POST', api + operation, 'first-use', { body, bearer })
-    if (!res.fingerprint.equals(versions.fingerprint)) throw new Error('The CEM changed its certificate during pairing')
-    return res
+  if (!versions.authorized && !versions.rootPem) throw new Error('The CEM did not send the CA of its certificate, so it cannot be pinned')
+  if (!versions.authorized && !SELF_SIGNED.includes(versions.authorizationError ?? '')) {
+    throw new Error(`The CEM's certificate is not valid for ${new URL(pairingUrl).hostname} (${versions.authorizationError}): use a pairing URL with the name the certificate gives`)
+  }
+  // Every later request only to the server that answered this first one
+  const trust: Trust = { ca: versions.authorized ? undefined : versions.rootPem, fingerprint: versions.fingerprint }
+  function post (operation: string, body: unknown, bearer?: string): Promise<JsonResponse> {
+    return requestJson('POST', api + operation, trust, { body, bearer }).catch((err: NodeJS.ErrnoException) => {
+      // Whether the pinned CA or the fingerprint check refused it, OpenSSL's message would confuse
+      throw /CERT|SELF_SIGNED/.test(err.code ?? '') ? new Error('The CEM changed its certificate during pairing') : err
+    })
   }
 
   const clientHmacChallenge = randomBytes(32).toString('base64')
@@ -111,10 +118,6 @@ export async function pair (pairingUrl: string, pairingCode: string, client: Nod
     if (selectedHmacHashingAlgorithm !== 'SHA256') throw new Error(`The CEM selected ${selectedHmacHashingAlgorithm}, which this RM did not offer`)
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new Error('Wrong pairing code')
     if (deployment === 'WAN' && !versions.authorized) throw new Error('A CEM in the WAN needs a certificate from a public CA')
-    if (!versions.authorized && !versions.rootPem) throw new Error('The CEM did not send the CA of its certificate, so it cannot be pinned')
-    if (!versions.authorized && !SELF_SIGNED.includes(versions.authorizationError ?? '')) {
-      throw new Error(`The CEM's certificate is not valid for ${new URL(pairingUrl).hostname} (${versions.authorizationError}): use a pairing URL with the name the certificate gives`)
-    }
 
     const details = await post('requestConnectionDetails', { serverHmacChallengeResponse: respond(serverHmacChallenge).toString('base64') }, pairingAttemptId)
     if (details.status === 401 || Date.now() > deadline) throw new Error('The pairing attempt expired, try again')

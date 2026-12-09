@@ -47,12 +47,20 @@ function makeSignedCertificate (): { key: string, cert: string, ca: string } {
 let certificate: { key: string, cert: string }
 let otherCertificate: { key: string, cert: string }
 let signedCertificate: { key: string, cert: string, ca: string }
+let siblingCertificate: { key: string, cert: string }
 
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 's2-connect-'))
   certificate = makeCertificate('cem')
   otherCertificate = makeCertificate('other')
   signedCertificate = makeSignedCertificate()
+  // Another leaf from the same CA
+  const file = (name: string): string => path.join(dir, name)
+  execFileSync('openssl', ['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', file('sibling.key'), '-out', file('sibling.csr'), '-subj', '/CN=mock-cem-2'], { stdio: 'ignore' })
+  execFileSync('openssl', ['x509', '-req', '-in', file('sibling.csr'), '-CA', file('ca.pem'), '-CAkey', file('ca.key'),
+    '-CAcreateserial', '-out', file('sibling.pem'), '-days', '2'], { stdio: 'ignore' })
+  siblingCertificate = { key: fs.readFileSync(file('sibling.key'), 'utf8'), cert: fs.readFileSync(file('sibling.pem'), 'utf8') + signedCertificate.ca }
 })
 
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -65,6 +73,8 @@ interface MockCemOptions {
   expireAttempt?: boolean
   /** initiateSession answers without a new access token. */
   noNewToken?: boolean
+  /** The certificate the server switches to after answering the first request. */
+  switchCertificate?: { key: string, cert: string }
   certificate?: { key: string, cert: string }
   deployment?: 'LAN' | 'WAN'
 }
@@ -79,7 +89,7 @@ interface MockCem {
   close: () => Promise<void>
 }
 
-function startCem ({ token = 'ABC123', refusePairing, expireAttempt, noNewToken, certificate: cert = certificate, deployment = 'LAN' }: MockCemOptions = {}): Promise<MockCem> {
+function startCem ({ token = 'ABC123', refusePairing, expireAttempt, noNewToken, switchCertificate, certificate: cert = certificate, deployment = 'LAN' }: MockCemOptions = {}): Promise<MockCem> {
   const binding = deployment === 'LAN' ? Buffer.from(new X509Certificate(cert.cert).fingerprint256.replace(/:/g, ''), 'hex') : Buffer.from('127.0.0.1')
   const respond = (challenge: string): string => createHmac('sha256', Buffer.from(challenge, 'base64'))
     .update(Buffer.concat([Buffer.from(token), binding])).digest('base64')
@@ -121,6 +131,7 @@ function startCem ({ token = 'ABC123', refusePairing, expireAttempt, noNewToken,
       switch (req.url) {
         case '/pairing/':
         case '/connection':
+          if (switchCertificate) server.setSecureContext(switchCertificate)
           return send(200, ['v1'])
         case '/pairing/v1/requestPairing':
           if (refusePairing) return send(refusePairing.status, refusePairing.body)
@@ -202,7 +213,19 @@ describe('pair', () => {
     } finally {
       spy.mockRestore()
     }
-    expect(cem.finalized).toEqual([false])
+    expect(cem.calls).toEqual(['/pairing/'])
+  })
+
+  it('sends nothing to a server with another certificate than the one that answered first', async () => {
+    cem = await startCem({ switchCertificate: otherCertificate })
+    await expect(pair(cem.pairingUrl, 'ABC123', RM)).rejects.toThrow('The CEM changed its certificate during pairing')
+    expect(cem.calls).toEqual(['/pairing/'])
+  })
+
+  it('sends nothing to a server with another certificate from the same CA', async () => {
+    cem = await startCem({ certificate: { key: signedCertificate.key, cert: signedCertificate.cert + signedCertificate.ca }, switchCertificate: siblingCertificate })
+    await expect(pair(cem.pairingUrl, 'ABC123', RM)).rejects.toThrow('The CEM changed its certificate during pairing')
+    expect(cem.calls).toEqual(['/pairing/'])
   })
 
   it('sends the node ID alias of a pairing code with a dash', async () => {
@@ -281,7 +304,8 @@ describe('initiateSession', () => {
   it('refuses to pair a CEM that leaves out the CA of its certificate', async () => {
     cem = await startCem({ certificate: { key: signedCertificate.key, cert: signedCertificate.cert } })
     await expect(pair(cem.pairingUrl, 'ABC123', RM)).rejects.toThrow(/did not send the CA/)
-    expect(cem.finalized).toEqual([false])
+    // Refused before the pairing request, so there is no attempt to finalize
+    expect(cem.calls).toEqual(['/pairing/'])
   })
 
   it('refuses a CEM whose certificate is not the pinned one', async () => {
