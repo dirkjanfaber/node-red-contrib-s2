@@ -24,6 +24,7 @@
       "s2-resource": "./dist/nodes/s2-resource/index.js",
       "s2-rm": "./dist/nodes/s2-rm/index.js",
       "s2-cem-config": "./dist/nodes/s2-cem-config/index.js",
+      "s2-cem-sim": "./dist/nodes/s2-cem-sim/index.js",
       "s2-websocket": "./dist/nodes/s2-websocket/index.js",
       "s2-dbus-config": "./dist/nodes/s2-dbus-config/index.js",
       "s2-dbus": "./dist/nodes/s2-dbus/index.js",

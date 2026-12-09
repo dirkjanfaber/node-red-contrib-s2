@@ -1,0 +1,98 @@
+<script src="resources/node-red-contrib-s2/s2-common.js"></script>
+<script type="text/javascript">
+  RED.nodes.registerType('s2-cem-sim', {
+    category: 's2',
+    color: '#ffffff',
+    defaults: {
+      name: { value: '' },
+      port: { value: 8765, required: true, validate: function (v) { return Number.isInteger(Number(v)) && v >= 1 && v <= 65535 } },
+      controlType: { value: 'auto' }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: 's2-logo.svg',
+    paletteLabel: 'cem sim',
+    outputLabels: ['S2 messages'],
+    inputLabels: ['SelectControlType / Instruction'],
+    label: function () {
+      return this.name || 'CEM simulator :' + this.port
+    },
+    labelStyle: function () {
+      return this.name ? 'node_label_italic' : ''
+    },
+    oneditprepare: function () {
+      window.__s2Common.initializeTooltips()
+    }
+  })
+</script>
+
+<script type="text/html" data-template-name="s2-cem-sim">
+  <div class="s2-form">
+
+    <div class="form-row">
+      <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+      <input type="text" id="node-input-name" placeholder="Name (optional)">
+    </div>
+
+    <div class="form-row">
+      <label for="node-input-port"><i class="fa fa-plug"></i> Port<i class="fa fa-info-circle tooltip-icon" data-tooltip="Port the simulator listens on, on 127.0.0.1. Set the s2-cem-config's CEM URL to ws://127.0.0.1:<port>/"></i></label>
+      <input type="text" id="node-input-port" placeholder="8765">
+    </div>
+
+    <div class="form-row">
+      <label for="node-input-controlType"><i class="fa fa-sliders"></i> Control type<i class="fa fa-info-circle tooltip-icon" data-tooltip="The control type the simulator selects when a resource manager offers it. Automatic selects the first of OMBC, FRBC and PEBC in the resource manager's list."></i></label>
+      <select id="node-input-controlType">
+        <option value="auto">Automatic</option>
+        <option value="OPERATION_MODE_BASED_CONTROL">OMBC</option>
+        <option value="FILL_RATE_BASED_CONTROL">FRBC</option>
+        <option value="POWER_ENVELOPE_BASED_CONTROL">PEBC</option>
+      </select>
+    </div>
+
+  </div>
+</script>
+
+<link rel="stylesheet" href="resources/node-red-contrib-s2/s2-styles.css">
+
+<script type="text/html" data-help-name="s2-cem-sim">
+  <p>A small S2 CEM, to develop and test a resource manager flow without a real CEM. It is a WebSocket server, so it works with <b>s2-websocket</b> and with <b>s2-resource</b> on <code>Transport: WebSocket</code>, not over D-Bus.</p>
+  <p>Set the CEM URL of the <b>s2-cem-config</b> to <code>ws://127.0.0.1:8765/</code>, with this node's port. The simulator listens on 127.0.0.1 only and ignores credentials. Several resource managers can connect at once.</p>
+
+  <h3>What it does</h3>
+  <p>It answers every message with a <code>ReceptionStatus</code>: <code>OK</code>, or <code>INVALID_MESSAGE</code> with the schema errors if the message fails the S2 schema. It completes the handshake with protocol version 0.0.2-beta, and closes the connection with a warning when the resource manager does not offer that version. After <code>ResourceManagerDetails</code> it selects the configured <b>Control type</b>, if the resource manager offers it. It keeps that selection while the resource manager still offers it. Instructions are only sent on input.</p>
+
+  <h3>Input</h3>
+  <dl class="message-properties">
+    <dt>topic <span class="property-type">string</span></dt>
+    <dd><code>SelectControlType</code> or <code>Instruction</code>.</dd>
+    <dt>payload <span class="property-type">object</span></dt>
+    <dd>The fields for that topic, below.</dd>
+    <dt class="optional">resourceId <span class="property-type">string</span></dt>
+    <dd>The resource manager to send to. Needed only when more than one is connected.</dd>
+  </dl>
+  <p><code>SelectControlType</code>: <code>{ controlType }</code>, an S2 control type such as <code>FILL_RATE_BASED_CONTROL</code>, sent as is.</p>
+  <p><code>Instruction</code> sends an instruction of the selected control type. Every instruction takes <code>executionTime</code> (an ISO 8601 time or milliseconds since 1970, default now) and <code>abnormalCondition</code> (default <code>false</code>). The other fields:</p>
+  <ul>
+    <li>OMBC: <code>{ operationModeId, operationModeFactor }</code>; the factor defaults to 1.</li>
+    <li>FRBC: <code>{ actuatorId, operationModeId, operationModeFactor }</code>; the factor defaults to 1.</li>
+    <li>PEBC: <code>{ lowerLimit, upperLimit, duration, commodityQuantity }</code>: one power envelope with one element, in W and ms. <code>duration</code> defaults to 900000 (15 minutes), <code>commodityQuantity</code> to that of the first allowed limit range in the resource manager's last <code>PEBC.PowerConstraints</code>. The instruction refers to the ID of those constraints.</li>
+  </ul>
+  <p>For example <code>{ topic: 'Instruction', payload: { lowerLimit: -8000, upperLimit: 0 } }</code> allows export only while PEBC is selected. An input that can't be sent, such as one with a field missing, raises an error that a Catch node can handle.</p>
+  <p>To set values from the editor with a slider or preset buttons, use <a href="https://flows.nodered.org/node/node-red-contrib-interactive-inject">node-red-contrib-interactive-inject</a>. For example a slider with topic <code>Instruction</code> and the JSONata output <code>{ "lowerLimit": -$value, "upperLimit": $value }</code>.</p>
+
+  <h3>Output</h3>
+  <p>Every S2 message the simulator receives or sends, for a Debug node or your own flow.</p>
+  <dl class="message-properties">
+    <dt>topic <span class="property-type">string</span></dt>
+    <dd>The S2 <code>message_type</code>.</dd>
+    <dt>payload <span class="property-type">object</span></dt>
+    <dd>The S2 message.</dd>
+    <dt>direction <span class="property-type">string</span></dt>
+    <dd><code>received</code> from the resource manager, or <code>sent</code> to it.</dd>
+    <dt>resourceId <span class="property-type">string</span></dt>
+    <dd>The resource manager's resource ID; undefined until it sent its <code>ResourceManagerDetails</code>.</dd>
+  </dl>
+
+  <h3>Status</h3>
+  <p>The port and the number of connected resource managers, or <b>port unavailable</b> if the port is in use.</p>
+</script>

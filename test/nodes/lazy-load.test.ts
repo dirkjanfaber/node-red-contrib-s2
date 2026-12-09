@@ -7,6 +7,7 @@
 
 const NODE_TYPES = [
   's2-cem-config',
+  's2-cem-sim',
   's2-dbus',
   's2-dbus-config',
   's2-frbc',

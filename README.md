@@ -24,6 +24,7 @@ Below, each node's internal type (`s2-resource`, `s2-rm`, ...) is used for ident
 | **s2-pebc** | Power Envelope Based Control - accumulates power envelope schedules from PEBC instructions, dispatches the active bound as it becomes effective, caps outgoing PowerForecasts to the accumulated schedule, and (optionally) resolves which side of an asymmetric bound currently applies from your PowerMeasurement |
 | **s2-pebc-config** | Configuration for `s2-pebc`: default power constraints (grid connection preset or custom wattage) |
 | **s2-cem-config** | Configuration for CEM connection (WebSocket URL and credentials) |
+| **s2-cem-sim** | CEM simulator: a local WebSocket CEM that selects a control type and sends OMBC, FRBC and PEBC instructions on input, to test a resource manager flow without a real CEM. Outputs every S2 message it receives and sends |
 | **s2-websocket** | WebSocket transport for S2 communication with a CEM |
 | **s2-dbus** | Venus OS D-Bus transport for S2 - registers a `com.victronenergy.<deviceType>.virtual_s2_<nodeId>` D-Bus service for a CEM on the same GX device to call into directly, with the same message shapes `s2-websocket` uses. Also relays power measurement as real, readable D-Bus BusItem properties - see [Sending power measurements over D-Bus](#sending-power-measurements-over-d-bus) |
 | **s2-dbus-config** | Configuration for `s2-dbus`: D-Bus connection mode, device type (`acload`/`heatpump`), phases/wiring, power measurement type, and energy auto-calculation |
@@ -89,7 +90,8 @@ Import any of these from the Node-RED palette manager's "Import Examples" menu (
 | `frbc-quickstart` | A heat pump heating a buffer tank as an FRBC resource over the **s2-dbus** transport: **s2-rm** + **s2-frbc** + **s2-frbc-config**, with a function node simulating the tank's fill level and confirming each instruction - no real hardware required. |
 | `opportunity-loads-sg-ready-ombc` | Models an SG-Ready-style heat pump/load as an OMBC resource, driven by a real Venus OS relay state instead of a fake trigger. |
 | `opportunity-loads-mypv-ac-thor` | Drives a real My-PV AC-Thor 9s over its HTTP control API as an OMBC resource via **s2-resource**'s built-in D-Bus transport, reporting back its own instructed power as the measurement (see [Faking a measurement from an OMBC instruction](#faking-a-measurement-from-an-ombc-instruction)). |
-| `pebc-instruction-tester` | A standalone CEM-side tester (no S2 nodes involved) that POSTs `PEBC.Instruction` bodies at a resource manager's REST endpoint - useful for exercising **s2-pebc** without a real CEM. |
+| `cem-simulator-quickstart` | The boiler of `s2-resource-quickstart` connected to **s2-cem-sim** instead of a real CEM, with inject nodes that send OMBC instructions and a Debug node that shows all S2 traffic. |
+| `pebc-instruction-tester` | A standalone tester (no S2 nodes involved) that POSTs `PEBC.Instruction` bodies to a real CEM's REST API, which passes them on to the resource manager. To test **s2-pebc** without a CEM, use **s2-cem-sim**. |
 
 ## One resource ID per resource
 

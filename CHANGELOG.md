@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `s2-resource`: FRBC as a built-in control type, next to OMBC and None. Pick a preset (battery, hot water boiler, heat pump buffer or custom), enter the capacity or tank volume and the power range of each operation mode, and the node works out the fill rates. The fill level goes in as a plain number on the input; instructions come out as in `s2-frbc`, confirmed by the flow or by the new *Auto-confirm instructions* option. More complex setups can edit the JSON, or use `s2-frbc`. New example: `s2-resource-frbc-boiler`. (#125)
 - `s2-frbc` accepts a `PowerMeasurement` on its input, as `s2-ombc` does. (#125)
+- `s2-cem-sim`: a CEM simulator, to test a resource manager flow without a real CEM. Point an `s2-cem-config` at `ws://127.0.0.1:<port>/`. It selects OMBC, FRBC or PEBC, sends instructions on input, and outputs every S2 message it receives and sends. WebSocket only, so not for `s2-dbus`. New example: `cem-simulator-quickstart`. (#127)
 
 ### Fixed
 
