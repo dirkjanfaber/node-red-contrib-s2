@@ -19,8 +19,8 @@ import { OMBCController } from './ombc-controller'
 import { validateS2Message } from './schema-validation'
 
 type NumberRange = { start_of_range: number, end_of_range: number }
-type PowerRange = NumberRange & { commodity_quantity: string }
-type OperationModeElement = { fill_level_range: NumberRange, fill_rate: NumberRange, power_ranges: PowerRange[] }
+export type PowerRange = NumberRange & { commodity_quantity: string }
+export type OperationModeElement = { fill_level_range: NumberRange, fill_rate: NumberRange, power_ranges: PowerRange[] }
 type OperationMode = { id: string, diagnostic_label?: string, elements: OperationModeElement[], abnormal_condition_only?: boolean }
 type Transition = { id: string, from: string, to: string, start_timers: string[], blocking_timers: string[] }
 type Timer = { id: string, diagnostic_label?: string, duration: number }
@@ -73,13 +73,13 @@ function inRange (value: number, range: NumberRange): boolean {
   return value >= range.start_of_range && value <= range.end_of_range
 }
 
-function nearestElement (elements: OperationModeElement[], fillLevel: number): OperationModeElement {
+export function nearestElement (elements: OperationModeElement[], fillLevel: number): OperationModeElement {
   const distance = (e: OperationModeElement): number =>
     Math.max(e.fill_level_range.start_of_range - fillLevel, fillLevel - e.fill_level_range.end_of_range)
   return elements.reduce((best, e) => distance(e) < distance(best) ? e : best)
 }
 
-function interpolate (range: NumberRange, factor: number): number {
+export function interpolate (range: NumberRange, factor: number): number {
   return range.start_of_range + factor * (range.end_of_range - range.start_of_range)
 }
 

@@ -6,14 +6,16 @@
     defaults: {
       name: { value: '' },
       port: { value: 8765, required: true, validate: function (v) { return Number.isInteger(Number(v)) && v >= 1 && v <= 65535 } },
-      controlType: { value: 'auto' }
+      controlType: { value: 'auto' },
+      // Left out by flows saved before Speed existed: real time
+      speed: { value: 1, validate: function (v) { return v === undefined || v === '' || (Number(v) > 0 && isFinite(v)) } }
     },
     inputs: 1,
     outputs: 1,
     icon: 's2-logo.svg',
     paletteLabel: 'cem sim',
     outputLabels: ['S2 messages'],
-    inputLabels: ['SelectControlType / Instruction'],
+    inputLabels: ['SelectControlType / Instruction / PriceProfile'],
     label: function () {
       return this.name || 'CEM simulator :' + this.port
     },
@@ -49,6 +51,11 @@
       </select>
     </div>
 
+    <div class="form-row">
+      <label for="node-input-speed"><i class="fa fa-forward"></i> Speed<i class="fa fa-info-circle tooltip-icon" data-tooltip="How many times faster than real time a price profile replays. 1 is real time; 96 replays a day in 15 minutes."></i></label>
+      <input type="text" id="node-input-speed" placeholder="1">
+    </div>
+
   </div>
 </script>
 
@@ -59,12 +66,12 @@
   <p>Set the CEM URL of the <b>s2-cem-config</b> to <code>ws://127.0.0.1:8765/</code>, with this node's port. The simulator listens on 127.0.0.1 only and ignores credentials. Several resource managers can connect at once.</p>
 
   <h3>What it does</h3>
-  <p>It answers every message with a <code>ReceptionStatus</code>: <code>OK</code>, or <code>INVALID_MESSAGE</code> with the schema errors if the message fails the S2 schema. It completes the handshake with protocol version 0.0.2-beta, and closes the connection with a warning when the resource manager does not offer that version. After <code>ResourceManagerDetails</code> it selects the configured <b>Control type</b>, if the resource manager offers it. It keeps that selection while the resource manager still offers it. Instructions are only sent on input.</p>
+  <p>It answers every message with a <code>ReceptionStatus</code>: <code>OK</code>, or <code>INVALID_MESSAGE</code> with the schema errors if the message fails the S2 schema. It completes the handshake with protocol version 0.0.2-beta, and closes the connection with a warning when the resource manager does not offer that version. After <code>ResourceManagerDetails</code> it selects the configured <b>Control type</b>, if the resource manager offers it. It keeps that selection while the resource manager still offers it. Instructions are sent on input or by a price replay.</p>
 
   <h3>Input</h3>
   <dl class="message-properties">
     <dt>topic <span class="property-type">string</span></dt>
-    <dd><code>SelectControlType</code> or <code>Instruction</code>.</dd>
+    <dd><code>SelectControlType</code>, <code>Instruction</code> or <code>PriceProfile</code>.</dd>
     <dt>payload <span class="property-type">object</span></dt>
     <dd>The fields for that topic, below.</dd>
     <dt class="optional">resourceId <span class="property-type">string</span></dt>
@@ -79,6 +86,17 @@
   </ul>
   <p>For example <code>{ topic: 'Instruction', payload: { lowerLimit: -8000, upperLimit: 0 } }</code> allows export only while PEBC is selected. An input that can't be sent, such as one with a field missing, raises an error that a Catch node can handle.</p>
   <p>To set values from the editor with a slider or preset buttons, use <a href="https://flows.nodered.org/node/node-red-contrib-interactive-inject">node-red-contrib-interactive-inject</a>. For example a slider with topic <code>Instruction</code> and the JSONata output <code>{ "lowerLimit": -$value, "upperLimit": $value }</code>.</p>
+
+  <h3>Price profile</h3>
+  <p><code>PriceProfile</code> replays a day-ahead price profile. Its payload is <code>{ prices: [{ start, price }] }</code>, in order of <code>start</code>. <code>start</code> is an ISO 8601 time or milliseconds since 1970. Each price holds until the next start; the last one holds until another profile arrives. The unit of the price doesn't matter.</p>
+  <pre>{ "prices": [
+  { "start": "2026-12-08T00:00:00Z", "price": 0.21 },
+  { "start": "2026-12-08T01:00:00Z", "price": 0.18 },
+  ...
+] }</pre>
+  <p>The replay starts at the first entry as soon as the profile arrives, whatever its time, and runs at the configured <b>Speed</b>. A price below the profile's average is cheap; the rest is expensive.</p>
+  <p>Each time the price turns cheap or expensive, every resource manager with OMBC or FRBC selected gets an instruction by its system description. When cheap, it gets the operation mode and factor that consume the most electric power: charge or heat. When expensive, it gets those that consume the least: discharge or idle. FRBC gets one instruction per actuator, for the fill level at that moment. A resource manager that sends its system description during the replay gets the instruction for the present price straight away. Resource managers with PEBC selected get none. Modes for abnormal conditions only are left out, and transitions and timers are ignored.</p>
+  <p>A new profile replaces the replay. To replay a file, read it with a <b>file in</b> node and a <b>json</b> node, and set <code>msg.topic</code> to <code>PriceProfile</code>.</p>
 
   <h3>Output</h3>
   <p>Every S2 message the simulator receives or sends, for a Debug node or your own flow.</p>

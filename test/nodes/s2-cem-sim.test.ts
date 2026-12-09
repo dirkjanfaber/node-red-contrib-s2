@@ -87,6 +87,19 @@ describe('s2-cem-sim node', () => {
     await close()
   })
 
+  it.each([
+    ['left out', undefined, undefined],
+    ['empty', '', undefined],
+    ['0', '0', 'Speed must be a number above 0, got 0'],
+    ['not a number', 'fast', 'Speed must be a number above 0, got NaN']
+  ])('replays a PriceProfile in real time when Speed is %s, and refuses one for a value it cannot use', async (_case, speed, error) => {
+    const { handlers, close } = setupNode({ port: 0, speed })
+    const done = jest.fn()
+    handlers.input({ topic: 'PriceProfile', payload: { prices: [{ start: 0, price: 1 }] } }, jest.fn(), done)
+    expect(done).toHaveBeenCalledWith(...(error ? [expect.objectContaining({ message: error })] : []))
+    await close()
+  })
+
   it('shows a red status when its port is in use', async () => {
     const other = new S2CemSimulator({ port: 0 })
     const port = await other.start()

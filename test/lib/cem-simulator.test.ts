@@ -283,3 +283,162 @@ describe('S2CemSimulator', () => {
     expect(() => sim.handleCommand(topic, payload)).toThrow(error)
   })
 })
+
+describe('S2CemSimulator price replay', () => {
+  const HOUR = 3600 * 1000
+  // An hour replays in 1 ms
+  const SPEED = HOUR
+  const prices = [0.30, 0.10, 0.20, 0.40].map((price, i) => ({ start: i * HOUR, price }))
+  const power = (id: string, end: number) => ({ id, abnormal_condition_only: false, power_ranges: [{ commodity_quantity: COMMODITY, start_of_range: 0, end_of_range: end }] })
+  const element = (end: number) => ({ fill_level_range: { start_of_range: 0, end_of_range: 100 }, fill_rate: { start_of_range: 0, end_of_range: end / 1000 }, power_ranges: [{ commodity_quantity: COMMODITY, start_of_range: 0, end_of_range: end }] })
+  const frbcMode = (id: string, end: number) => ({ id, abnormal_condition_only: false, elements: [element(end)] })
+
+  const systemDescriptions: Record<string, object> = {
+    [OMBC]: { ombc: { operationModes: [power('off', 0), power('on', 2500)] } },
+    [FRBC]: {
+      frbc: {
+        systemDescription: {
+          actuators: [{ id: 'battery', supported_commodities: ['ELECTRICITY'], operation_modes: [frbcMode('charge', 5000), frbcMode('discharge', -5000)], transitions: [], timers: [] }],
+          storage: { fill_level_range: { start_of_range: 0, end_of_range: 100 }, provides_leakage_behaviour: false, provides_fill_level_target_profile: false, provides_usage_forecast: false }
+        }
+      }
+    }
+  }
+
+  async function connectWithSystemDescription (port: number, controlType: string, resourceId = 'rm-1'): Promise<TestRm> {
+    const rm = connectRm(port, [controlType], resourceId)
+    await waitFor(() => selected(rm) === controlType)
+    rm.rm.handleInput({ payload: { command: 'SystemDescription', cemId: 'cem', controlType, ...systemDescriptions[controlType] } }, () => {})
+    return rm
+  }
+
+  function instructions (rm: TestRm, topic: string): unknown[] {
+    return rm.fromCem.filter(m => m.topic === topic).map(m => {
+      const { actuator_id: actuatorId, operation_mode_id: ombcMode, operation_mode: frbcMode } = m.payload as Record<string, string>
+      return actuatorId ? [actuatorId, frbcMode] : ombcMode
+    })
+  }
+
+  it('instructs OMBC and FRBC resource managers by the price', async () => {
+    const port = await startSim({ speed: SPEED })
+    const boiler = await connectWithSystemDescription(port, OMBC, 'boiler')
+    const battery = await connectWithSystemDescription(port, FRBC, 'battery')
+    await waitFor(() => log.filter(e => e.message.message_type.endsWith('SystemDescription')).length === 2)
+
+    sim.handleCommand('PriceProfile', { prices })
+
+    // Only when the price turns cheap or expensive
+    await waitFor(() => instructions(boiler, 'OMBC.Instruction').length === 3 && instructions(battery, 'FRBC.Instruction').length === 3)
+    expect(instructions(boiler, 'OMBC.Instruction')).toEqual(['off', 'on', 'off'])
+    expect(instructions(battery, 'FRBC.Instruction')).toEqual([['battery', 'discharge'], ['battery', 'charge'], ['battery', 'discharge']])
+  })
+
+  it('instructs a resource manager that sends its system description during the replay', async () => {
+    const port = await startSim({ speed: SPEED })
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.10 }, { start: HOUR, price: 0.30 }] })
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    const boiler = await connectWithSystemDescription(port, OMBC)
+
+    await waitFor(() => instructions(boiler, 'OMBC.Instruction').length === 1)
+    expect(instructions(boiler, 'OMBC.Instruction')).toEqual(['off'])
+  })
+
+  it('stops instructing a resource manager that withdraws the selected control type', async () => {
+    const errors: Error[] = []
+    const port = await startSim({ speed: SPEED, controlType: OMBC, onError: (err) => errors.push(err) })
+    const rm = connectRm(port, [OMBC, FRBC])
+    await waitFor(() => selected(rm) === OMBC)
+    rm.rm.handleInput({ payload: { command: 'SystemDescription', cemId: 'cem', controlType: OMBC, ...systemDescriptions[OMBC] } }, () => {})
+    await waitFor(() => log.some(e => e.message.message_type === 'OMBC.SystemDescription'))
+    rm.rm.handleInput({ payload: { command: 'SetAvailableControlTypes', availableControlTypes: [FRBC] } }, () => {})
+    await waitFor(() => warnings.length > 0)
+
+    sim.handleCommand('PriceProfile', { prices })
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(errors).toEqual([])
+    expect(instructions(rm, 'OMBC.Instruction')).toEqual([])
+  })
+
+  it('instructs at the first price of a new profile, also when it is as cheap as the last', async () => {
+    const boiler = await connectWithSystemDescription(await startSim({ speed: 1 }), OMBC)
+    await waitFor(() => log.some(e => e.message.message_type === 'OMBC.SystemDescription'))
+
+    // One price is never below its own average: expensive
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.10 }] })
+    await waitFor(() => instructions(boiler, 'OMBC.Instruction').length === 1)
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.20 }] })
+
+    await waitFor(() => instructions(boiler, 'OMBC.Instruction').length === 2)
+    expect(instructions(boiler, 'OMBC.Instruction')).toEqual(['off', 'off'])
+  })
+
+  it('instructs FRBC again for the first fill level it reports', async () => {
+    const port = await startSim({ speed: 1 })
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.10 }, { start: HOUR, price: 0.30 }] })
+    const rm = connectRm(port, [FRBC])
+    await waitFor(() => selected(rm) === FRBC)
+    // Charging stops above 50 %, so a full battery takes the most power by trickling
+    const half = (start: number, end: number, power: number) => ({ fill_level_range: { start_of_range: start, end_of_range: end }, fill_rate: { start_of_range: 0, end_of_range: power / 1000 }, power_ranges: [{ commodity_quantity: COMMODITY, start_of_range: 0, end_of_range: power }] })
+    const actuator = {
+      id: 'battery',
+      supported_commodities: ['ELECTRICITY'],
+      operation_modes: [
+        { id: 'charge', abnormal_condition_only: false, elements: [half(0, 50, 5000), half(50, 100, 0)] },
+        { id: 'trickle', abnormal_condition_only: false, elements: [half(0, 50, 1000), half(50, 100, 1000)] }
+      ],
+      transitions: [],
+      timers: []
+    }
+    const storage = (systemDescriptions[FRBC] as { frbc: { systemDescription: { storage: object } } }).frbc.systemDescription.storage
+    rm.rm.handleInput({ payload: { command: 'SystemDescription', cemId: 'cem', controlType: FRBC, frbc: { systemDescription: { actuators: [actuator], storage } } } }, () => {})
+    await waitFor(() => instructions(rm, 'FRBC.Instruction').length === 1)
+
+    rm.rm.handleInput({ payload: { command: 'UpdateStatus', cemId: 'cem', controlType: FRBC, frbc: { storageStatus: { presentFillLevel: 95 } } } }, () => {})
+    await waitFor(() => instructions(rm, 'FRBC.Instruction').length === 2)
+    rm.rm.handleInput({ payload: { command: 'UpdateStatus', cemId: 'cem', controlType: FRBC, frbc: { storageStatus: { presentFillLevel: 96 } } } }, () => {})
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(instructions(rm, 'FRBC.Instruction')).toEqual([['battery', 'charge'], ['battery', 'trickle']])
+  })
+
+  it('does not instruct by a system description from before another selection', async () => {
+    const port = await startSim({ speed: 1, controlType: OMBC })
+    const rm = connectRm(port, [OMBC, FRBC])
+    await waitFor(() => selected(rm) === OMBC)
+    rm.rm.handleInput({ payload: { command: 'SystemDescription', cemId: 'cem', controlType: OMBC, ...systemDescriptions[OMBC] } }, () => {})
+    await waitFor(() => log.some(e => e.message.message_type === 'OMBC.SystemDescription'))
+    sim.handleCommand('SelectControlType', { controlType: FRBC })
+    sim.handleCommand('SelectControlType', { controlType: OMBC })
+    await waitFor(() => selected(rm) === OMBC && log.filter(e => e.message.message_type === 'SelectControlType').length === 3)
+
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.10 }] })
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(instructions(rm, 'OMBC.Instruction')).toEqual([])
+  })
+
+  it('reports no error for a resource manager with PEBC selected', async () => {
+    const errors: Error[] = []
+    const port = await startSim({ speed: SPEED, controlType: PEBC, onError: (err) => errors.push(err) })
+    const rm = connectRm(port, [PEBC])
+    await waitFor(() => selected(rm) === PEBC)
+
+    sim.handleCommand('PriceProfile', { prices })
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(errors).toEqual([])
+  })
+
+  it('replaces the replay with a new profile', async () => {
+    const boiler = await connectWithSystemDescription(await startSim({ speed: 1 }), OMBC)
+    await waitFor(() => log.some(e => e.message.message_type === 'OMBC.SystemDescription'))
+
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.10 }, { start: 50, price: 0.30 }] })
+    sim.handleCommand('PriceProfile', { prices: [{ start: 0, price: 0.30 }, { start: HOUR, price: 0.10 }] })
+
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(instructions(boiler, 'OMBC.Instruction')).toEqual(['off'])
+  })
+})

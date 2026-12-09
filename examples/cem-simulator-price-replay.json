@@ -1,0 +1,291 @@
+[
+  {
+    "id": "e8f9a0b1c2d30001",
+    "type": "tab",
+    "label": "S2 - CEM simulator: price replay",
+    "disabled": false,
+    "info": "The CEM simulator replays a day of hourly day-ahead prices to two resources, with no real CEM.\n\n- The boiler (OMBC, s2-resource) turns on when the price is cheap and off when it is expensive.\n- The heat pump (FRBC, s2-websocket + s2-rm + s2-frbc) heats its buffer tank when cheap and turns off when expensive.\n\nDeploy: the prices are sent after 3 seconds. At Speed 240 an hour takes 15 seconds, so the day takes 6 minutes. A price below the day's average is cheap. Click the inject node to replay the day again.\n\nTo replay your own prices, change the inject node, or read a file with a file in node and a json node. See the s2-cem-sim help for the format.",
+    "env": []
+  },
+  {
+    "id": "e8f9a0b1c2d30002",
+    "type": "comment",
+    "name": "Simulated CEM: listens on ws://127.0.0.1:8766/",
+    "info": "Port 8766, so this flow can run next to the CEM simulator quickstart on 8765.",
+    "z": "e8f9a0b1c2d30001",
+    "x": 190,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "e8f9a0b1c2d30003",
+    "type": "inject",
+    "name": "Day-ahead prices (EUR/kWh)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "PriceProfile",
+    "payload": "{\"prices\": [{\"start\": \"2026-12-08T00:00:00+01:00\", \"price\": 0.19}, {\"start\": \"2026-12-08T01:00:00+01:00\", \"price\": 0.18}, {\"start\": \"2026-12-08T02:00:00+01:00\", \"price\": 0.17}, {\"start\": \"2026-12-08T03:00:00+01:00\", \"price\": 0.17}, {\"start\": \"2026-12-08T04:00:00+01:00\", \"price\": 0.18}, {\"start\": \"2026-12-08T05:00:00+01:00\", \"price\": 0.21}, {\"start\": \"2026-12-08T06:00:00+01:00\", \"price\": 0.27}, {\"start\": \"2026-12-08T07:00:00+01:00\", \"price\": 0.32}, {\"start\": \"2026-12-08T08:00:00+01:00\", \"price\": 0.3}, {\"start\": \"2026-12-08T09:00:00+01:00\", \"price\": 0.24}, {\"start\": \"2026-12-08T10:00:00+01:00\", \"price\": 0.19}, {\"start\": \"2026-12-08T11:00:00+01:00\", \"price\": 0.15}, {\"start\": \"2026-12-08T12:00:00+01:00\", \"price\": 0.13}, {\"start\": \"2026-12-08T13:00:00+01:00\", \"price\": 0.14}, {\"start\": \"2026-12-08T14:00:00+01:00\", \"price\": 0.17}, {\"start\": \"2026-12-08T15:00:00+01:00\", \"price\": 0.22}, {\"start\": \"2026-12-08T16:00:00+01:00\", \"price\": 0.29}, {\"start\": \"2026-12-08T17:00:00+01:00\", \"price\": 0.36}, {\"start\": \"2026-12-08T18:00:00+01:00\", \"price\": 0.38}, {\"start\": \"2026-12-08T19:00:00+01:00\", \"price\": 0.33}, {\"start\": \"2026-12-08T20:00:00+01:00\", \"price\": 0.27}, {\"start\": \"2026-12-08T21:00:00+01:00\", \"price\": 0.23}, {\"start\": \"2026-12-08T22:00:00+01:00\", \"price\": 0.21}, {\"start\": \"2026-12-08T23:00:00+01:00\", \"price\": 0.2}]}",
+    "payloadType": "json",
+    "z": "e8f9a0b1c2d30001",
+    "x": 180,
+    "y": 120,
+    "wires": [
+      [
+        "e8f9a0b1c2d30004"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d30004",
+    "type": "s2-cem-sim",
+    "name": "",
+    "port": 8766,
+    "controlType": "auto",
+    "speed": 240,
+    "z": "e8f9a0b1c2d30001",
+    "x": 440,
+    "y": 120,
+    "wires": [
+      [
+        "e8f9a0b1c2d30005"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d30005",
+    "type": "switch",
+    "name": "instructions",
+    "property": "topic",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "regex",
+        "v": "Instruction$",
+        "vt": "str",
+        "case": false
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 1,
+    "z": "e8f9a0b1c2d30001",
+    "x": 640,
+    "y": 120,
+    "wires": [
+      [
+        "e8f9a0b1c2d30006"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d30006",
+    "type": "debug",
+    "name": "Instructions",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "z": "e8f9a0b1c2d30001",
+    "x": 820,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "e8f9a0b1c2d30007",
+    "type": "s2-cem-config",
+    "name": "CEM simulator (price replay)",
+    "url": "ws://127.0.0.1:8766/",
+    "apiPrefix": ""
+  },
+  {
+    "id": "e8f9a0b1c2d30008",
+    "type": "comment",
+    "name": "Boiler: OMBC, off or 2500 W",
+    "info": "",
+    "z": "e8f9a0b1c2d30001",
+    "x": 150,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "e8f9a0b1c2d30009",
+    "type": "s2-resource",
+    "version": "0.9.7",
+    "name": "Boiler",
+    "rmName": "RM: Boiler",
+    "resourceId": "7d8e9fa0-b1c2-4d3e-8f4a-5b6c7d8e9fa0",
+    "roles": "ENERGY_CONSUMER",
+    "controlTypes": "OPERATION_MODE_BASED_CONTROL",
+    "providesPowerMeasurement": "3_PHASE_SYMMETRIC",
+    "providesForecast": false,
+    "manufacturer": "Victron Energy",
+    "model": "Virtual RM",
+    "serialNumber": "",
+    "firmwareVersion": "1.0.0",
+    "instructionPollIntervalMs": 2000,
+    "skipInstructionStatus": false,
+    "transport": "websocket",
+    "cem": "e8f9a0b1c2d30007",
+    "reconnectInterval": 5,
+    "debug": false,
+    "controlType": "ombc",
+    "systemDescription": "{\"operationModes\":[{\"id\":\"7c1b2a3d-4e5f-4061-8a9b-0c1d2e3f4a5b\",\"diagnostic_label\":\"Standby/off\",\"power_ranges\":[{\"commodity_quantity\":\"ELECTRIC.POWER.3_PHASE_SYMMETRIC\",\"start_of_range\":0,\"end_of_range\":0}],\"abnormal_condition_only\":false},{\"id\":\"9e2c3b4d-5f60-4172-9b0c-1d2e3f4a5b6c\",\"diagnostic_label\":\"Normal operation\",\"power_ranges\":[{\"commodity_quantity\":\"ELECTRIC.POWER.3_PHASE_SYMMETRIC\",\"start_of_range\":0,\"end_of_range\":2500}],\"abnormal_condition_only\":false}],\"transitions\":[{\"id\":\"a1b2c3d4-e5f6-4283-ac1d-2e3f4a5b6c7d\",\"from\":\"7c1b2a3d-4e5f-4061-8a9b-0c1d2e3f4a5b\",\"to\":\"9e2c3b4d-5f60-4172-9b0c-1d2e3f4a5b6c\",\"start_timers\":[],\"blocking_timers\":[],\"abnormal_condition_only\":false},{\"id\":\"b2c3d4e5-f607-4394-bd2e-3f4a5b6c7d8e\",\"from\":\"9e2c3b4d-5f60-4172-9b0c-1d2e3f4a5b6c\",\"to\":\"7c1b2a3d-4e5f-4061-8a9b-0c1d2e3f4a5b\",\"start_timers\":[],\"blocking_timers\":[],\"abnormal_condition_only\":false}],\"timers\":[]}",
+    "outputs": 1,
+    "autoConfirmInstructions": true,
+    "defaultOperationModeId": "7c1b2a3d-4e5f-4061-8a9b-0c1d2e3f4a5b",
+    "z": "e8f9a0b1c2d30001",
+    "x": 160,
+    "y": 240,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d3000a",
+    "type": "comment",
+    "name": "Heat pump: FRBC, heats a buffer tank",
+    "info": "The heat pump of frbc-quickstart, connected over WebSocket. Buffer simulator reports the fill level every 10 s and confirms every instruction.",
+    "z": "e8f9a0b1c2d30001",
+    "x": 170,
+    "y": 300,
+    "wires": []
+  },
+  {
+    "id": "e8f9a0b1c2d3000b",
+    "type": "s2-rm-config",
+    "name": "S2 RM heat pump",
+    "resourceId": "8e9fa0b1-c2d3-4e4f-9a5b-6c7d8e9fa0b1",
+    "rmName": "RM: Heat pump",
+    "roles": "ENERGY_CONSUMER",
+    "controlTypes": "FILL_RATE_BASED_CONTROL",
+    "serialNumber": "",
+    "manufacturer": "Victron Energy",
+    "model": "Virtual RM",
+    "firmwareVersion": "1.0.0",
+    "instructionPollIntervalMs": 2000,
+    "skipInstructionStatus": false,
+    "providesPowerMeasurement": "",
+    "providesForecast": false
+  },
+  {
+    "id": "e8f9a0b1c2d3000c",
+    "type": "s2-frbc-config",
+    "name": "Heat pump buffer",
+    "systemDescription": "{\"actuators\":[{\"id\":\"5f0c3a62-8d1e-4b7a-9c35-2e6f1a7b8c90\",\"diagnostic_label\":\"Heat pump\",\"supported_commodities\":[\"ELECTRICITY\"],\"operation_modes\":[{\"id\":\"a3d2e1f0-6b5c-4d7e-8f91-0a1b2c3d4e5f\",\"diagnostic_label\":\"Off\",\"abnormal_condition_only\":false,\"elements\":[{\"fill_level_range\":{\"start_of_range\":0,\"end_of_range\":100},\"fill_rate\":{\"start_of_range\":0,\"end_of_range\":0},\"power_ranges\":[{\"commodity_quantity\":\"ELECTRIC.POWER.3_PHASE_SYMMETRIC\",\"start_of_range\":0,\"end_of_range\":0}]}]},{\"id\":\"b4e3f2a1-7c6d-4e8f-9a02-1b2c3d4e5f60\",\"diagnostic_label\":\"Heating\",\"abnormal_condition_only\":false,\"elements\":[{\"fill_level_range\":{\"start_of_range\":0,\"end_of_range\":100},\"fill_rate\":{\"start_of_range\":0.001,\"end_of_range\":0.005},\"power_ranges\":[{\"commodity_quantity\":\"ELECTRIC.POWER.3_PHASE_SYMMETRIC\",\"start_of_range\":500,\"end_of_range\":2000}]}]}],\"transitions\":[{\"id\":\"c5f4a3b2-8d7e-4f90-ab13-2c3d4e5f6071\",\"from\":\"a3d2e1f0-6b5c-4d7e-8f91-0a1b2c3d4e5f\",\"to\":\"b4e3f2a1-7c6d-4e8f-9a02-1b2c3d4e5f60\",\"start_timers\":[\"e7b6c5d4-af90-4b12-8d35-4e5f60718293\"],\"blocking_timers\":[\"f8c7d6e5-b0a1-4c23-9e46-5f60718293a4\"],\"abnormal_condition_only\":false},{\"id\":\"d6a5b4c3-9e8f-4a01-bc24-3d4e5f607182\",\"from\":\"b4e3f2a1-7c6d-4e8f-9a02-1b2c3d4e5f60\",\"to\":\"a3d2e1f0-6b5c-4d7e-8f91-0a1b2c3d4e5f\",\"start_timers\":[\"f8c7d6e5-b0a1-4c23-9e46-5f60718293a4\"],\"blocking_timers\":[\"e7b6c5d4-af90-4b12-8d35-4e5f60718293\"],\"abnormal_condition_only\":false}],\"timers\":[{\"id\":\"e7b6c5d4-af90-4b12-8d35-4e5f60718293\",\"diagnostic_label\":\"Minimum on time\",\"duration\":300000},{\"id\":\"f8c7d6e5-b0a1-4c23-9e46-5f60718293a4\",\"diagnostic_label\":\"Minimum off time\",\"duration\":300000}]}],\"storage\":{\"diagnostic_label\":\"Buffer tank\",\"fill_level_label\":\"%\",\"provides_leakage_behaviour\":true,\"provides_fill_level_target_profile\":false,\"provides_usage_forecast\":false,\"fill_level_range\":{\"start_of_range\":0,\"end_of_range\":100}}}",
+    "leakageBehaviour": "{\"elements\":[{\"fill_level_range\":{\"start_of_range\":0,\"end_of_range\":100},\"leakage_rate\":0.002}]}"
+  },
+  {
+    "id": "e8f9a0b1c2d3000d",
+    "type": "s2-websocket",
+    "name": "",
+    "cem": "e8f9a0b1c2d30007",
+    "rmConfig": "e8f9a0b1c2d3000b",
+    "reconnectInterval": 5,
+    "debug": false,
+    "z": "e8f9a0b1c2d30001",
+    "x": 140,
+    "y": 360,
+    "wires": [
+      [
+        "e8f9a0b1c2d3000e"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d3000e",
+    "type": "s2-rm",
+    "name": "RM - Heat pump",
+    "rmConfig": "e8f9a0b1c2d3000b",
+    "cem": "",
+    "z": "e8f9a0b1c2d30001",
+    "x": 330,
+    "y": 360,
+    "wires": [
+      [
+        "e8f9a0b1c2d3000d"
+      ],
+      [
+        "e8f9a0b1c2d3000f"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d3000f",
+    "type": "s2-frbc",
+    "name": "",
+    "frbcConfig": "e8f9a0b1c2d3000c",
+    "z": "e8f9a0b1c2d30001",
+    "x": 520,
+    "y": 360,
+    "wires": [
+      [
+        "e8f9a0b1c2d30010"
+      ],
+      [
+        "e8f9a0b1c2d3000e"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d30010",
+    "type": "function",
+    "name": "Buffer simulator",
+    "func": "// Simulates the buffer tank: integrates the instructed fill rate minus leakage, reports the\n// fill level every tick, and confirms each instruction straight away (a real flow would confirm\n// once the heat pump actually switched).\nconst LEAKAGE_PER_S = 0.002 // % per second - matches the leakage in the FRBC config\nconst now = Date.now()\nconst last = context.get('last') ?? now\nconst rate = context.get('rate') ?? 0\nlet fill = context.get('fill') ?? 50\nfill = Math.min(100, Math.max(0, fill + (rate - LEAKAGE_PER_S) * (now - last) / 1000))\ncontext.set('fill', fill)\ncontext.set('last', now)\n\nif (msg.topic === 'ActuatorInstruction') {\n    context.set('rate', msg.payload.fillRate)\n    node.status({ fill: 'blue', shape: 'dot', text: `${msg.payload.operationModeLabel} - ${fill.toFixed(1)} %` })\n    return [{ topic: 'ActuatorConfirmation', payload: msg.payload, cemId: msg.cemId }, null]\n}\nif (msg.topic === 'Selected' || msg.topic === 'Deselected') {\n    return [null, null]\n}\n// Once, on the first tick: report the heat pump's starting mode, so the CEM knows it and the\n// first switch to Heating is a transition that starts the minimum-on timer.\nconst startMode = context.get('startReported') ? null : { topic: 'ActuatorConfirmation', payload: { actuator: 'Heat pump', operationMode: 'Off' } }\ncontext.set('startReported', true)\nnode.status({ fill: 'grey', shape: 'ring', text: `${fill.toFixed(1)} %` })\nreturn [startMode, { topic: 'StorageStatus', payload: { fillLevel: Math.round(fill * 10) / 10 } }]\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "z": "e8f9a0b1c2d30001",
+    "x": 520,
+    "y": 440,
+    "wires": [
+      [
+        "e8f9a0b1c2d3000f"
+      ],
+      [
+        "e8f9a0b1c2d3000f"
+      ]
+    ]
+  },
+  {
+    "id": "e8f9a0b1c2d30011",
+    "type": "inject",
+    "name": "every 10 s",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "tick",
+    "z": "e8f9a0b1c2d30001",
+    "x": 310,
+    "y": 440,
+    "wires": [
+      [
+        "e8f9a0b1c2d30010"
+      ]
+    ]
+  }
+]
