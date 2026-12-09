@@ -489,6 +489,9 @@ export function makeReceptionStatus(
   return msg
 }
 
+/** The S2 protocol version this package speaks (the vendored s2-json schema). */
+export const S2_PROTOCOL_VERSION = '0.0.2-beta'
+
 /**
  * Create a Handshake message (sent by RM on connect).
  *
@@ -500,7 +503,7 @@ export function makeHandshake(rmId: string): S2HandshakeMessage {
     message_type: MessageType.HANDSHAKE,
     message_id: generateId(),
     role: 'RM',
-    supported_protocol_versions: ['0.0.2-beta']
+    supported_protocol_versions: [S2_PROTOCOL_VERSION]
   }
 }
 

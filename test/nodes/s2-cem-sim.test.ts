@@ -80,6 +80,13 @@ describe('s2-cem-sim node', () => {
     await close()
   })
 
+  it('shows the port it listens on when the flow sets none', async () => {
+    const { status, close } = setupNode({ port: '' })
+    await waitFor(() => status.mock.calls.length > 0)
+    expect(status.mock.calls[0][0].text).toMatch(/^port [1-9][0-9]*: 0 connected$/)
+    await close()
+  })
+
   it('shows a red status when its port is in use', async () => {
     const other = new S2CemSimulator({ port: 0 })
     const port = await other.start()

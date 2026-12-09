@@ -24,8 +24,11 @@ export = function (RED: NodeRedApp): void {
     RED.nodes.createNode(this, config)
     const node = this
 
+    // The port listened on: an imported flow may have none, which picks a free one
+    let port: number | string = config.port
+
     function showConnectionCount (count: number): void {
-      node.status({ fill: 'green', shape: count > 0 ? 'dot' : 'ring', text: `port ${config.port}: ${count} connected` })
+      node.status({ fill: 'green', shape: count > 0 ? 'dot' : 'ring', text: `port ${port}: ${count} connected` })
     }
 
     const simulator = new S2CemSimulator({
@@ -40,7 +43,10 @@ export = function (RED: NodeRedApp): void {
     })
 
     simulator.start().then(
-      () => showConnectionCount(0),
+      (listeningPort) => {
+        port = listeningPort
+        showConnectionCount(0)
+      },
       (err: Error) => {
         node.error(`Can't listen on port ${config.port}: ${err.message}`)
         node.status({ fill: 'red', shape: 'dot', text: `port ${config.port} unavailable` })

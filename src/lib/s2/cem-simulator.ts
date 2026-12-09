@@ -8,7 +8,8 @@ import {
   S2IncomingMessage,
   makeReceptionStatus,
   generateId,
-  parse
+  parse,
+  S2_PROTOCOL_VERSION
 } from './messages'
 import { validateS2Message } from './schema-validation'
 
@@ -18,8 +19,6 @@ function loadWebSocket (): typeof import('ws') {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('ws')
 }
-
-const PROTOCOL_VERSION = '0.0.2-beta'
 
 // The control types the simulator can instruct, with the instruction each one takes.
 const INSTRUCTION_TYPES: Record<string, string> = {
@@ -157,30 +156,45 @@ export class S2CemSimulator {
   private _receive (rm: RmConnection, raw: string): void {
     const msg = parse(raw, this._onError)
     if (!msg) return
+    // Set before the message is logged, so the output tells which resource manager sent it
+    if (msg.message_type === MessageType.RESOURCE_MANAGER_DETAILS && typeof msg.resource_id === 'string') rm.resourceId = msg.resource_id
     this._onMessage({ direction: 'received', resourceId: rm.resourceId, message: msg })
     if (msg.message_type === MessageType.RECEPTION_STATUS) return
     if (typeof msg.message_id !== 'string') throw new Error(`${msg.message_type} without message_id, not answered`)
 
     const validation = validateS2Message(msg)
     if (!validation.valid) {
-      this._send(rm, makeReceptionStatus(msg.message_id as string, ReceptionStatusResult.INVALID_MESSAGE, (validation.errors ?? []).join('; ')))
+      this._send(rm, makeReceptionStatus(msg.message_id, ReceptionStatusResult.INVALID_MESSAGE, (validation.errors ?? []).join('; ')))
       return
     }
-    this._send(rm, makeReceptionStatus(msg.message_id as string, ReceptionStatusResult.OK))
+    this._send(rm, makeReceptionStatus(msg.message_id, ReceptionStatusResult.OK))
 
     switch (msg.message_type) {
       case MessageType.HANDSHAKE:
-        this._send(rm, { message_type: MessageType.HANDSHAKE, message_id: generateId(), role: 'CEM', supported_protocol_versions: [PROTOCOL_VERSION] })
-        this._send(rm, { message_type: MessageType.HANDSHAKE_RESPONSE, message_id: generateId(), selected_protocol_version: PROTOCOL_VERSION })
+        this._send(rm, { message_type: MessageType.HANDSHAKE, message_id: generateId(), role: 'CEM', supported_protocol_versions: [S2_PROTOCOL_VERSION] })
+        this._send(rm, { message_type: MessageType.HANDSHAKE_RESPONSE, message_id: generateId(), selected_protocol_version: S2_PROTOCOL_VERSION })
         break
       case MessageType.RESOURCE_MANAGER_DETAILS:
-        rm.resourceId = msg.resource_id as string
+        this._dropOlderConnections(rm)
         this._selectOffered(rm, msg.available_control_types as string[])
         break
       case MessageType.PEBC_POWER_CONSTRAINTS:
         rm.powerConstraints = msg
         break
     }
+  }
+
+  // A resource manager that reconnects can send its details before the close of its old
+  // connection arrives: instructions for its resource ID must go to the new one.
+  private _dropOlderConnections (rm: RmConnection): void {
+    let dropped = false
+    for (const other of this._rms) {
+      if (other === rm || other.resourceId !== rm.resourceId) continue
+      this._rms.delete(other)
+      other.ws.terminate()
+      dropped = true
+    }
+    if (dropped) this._onConnectionCount(this._rms.size)
   }
 
   // Keeps the current selection while the resource manager still offers it.
@@ -253,6 +267,8 @@ export class S2CemSimulator {
   }
 
   private _send (rm: RmConnection, msg: object): void {
+    // ws drops a message sent on a closing socket without a word
+    if (rm.ws.readyState !== rm.ws.OPEN) throw new Error(`Resource ${rm.resourceId}'s connection is closed, ${(msg as S2IncomingMessage).message_type} not sent`)
     const validation = validateS2Message(msg)
     if (!validation.valid) {
       throw new Error(`${(msg as S2IncomingMessage).message_type} failed S2 schema validation, not sent: ${(validation.errors ?? []).join('; ')}`)

@@ -208,6 +208,30 @@ describe('S2CemSimulator', () => {
     expect(received(first, 'OMBC.Instruction')).toBeUndefined()
   })
 
+  it('tags the ResourceManagerDetails and its ReceptionStatus with the resource ID', async () => {
+    const rm = connectRm(await startSim(), [OMBC])
+    await waitFor(() => selected(rm) !== undefined)
+    const details = log.find(e => e.message.message_type === 'ResourceManagerDetails')!
+    const answer = log.find(e => e.message.message_type === 'ReceptionStatus' && e.message.subject_message_id === details.message.message_id)
+    expect(details.resourceId).toBe('rm-1')
+    expect(answer?.resourceId).toBe('rm-1')
+  })
+
+  it('sends to the new connection of a resource manager that reconnects before its old one closed', async () => {
+    const counts: number[] = []
+    const port = await startSim({ onConnectionCount: (count) => counts.push(count) })
+    const old = connectRm(port, [OMBC])
+    await waitFor(() => selected(old) !== undefined)
+    const renewed = connectRm(port, [OMBC])
+    await waitFor(() => selected(renewed) !== undefined)
+
+    // The old connection is dropped, so one resource manager is connected, not two
+    expect(counts[counts.length - 1]).toBe(1)
+    sim.handleCommand('Instruction', { operationModeId: 'mode-1' })
+    await waitFor(() => received(renewed, 'OMBC.Instruction') !== undefined)
+    expect(received(old, 'OMBC.Instruction')).toBeUndefined()
+  })
+
   it.each([
     ['no resource manager is connected', [], 'Instruction', {}, 'No resource manager is connected'],
     ['the topic is unknown', [], 'Revoke', {}, 'Unknown topic Revoke'],
