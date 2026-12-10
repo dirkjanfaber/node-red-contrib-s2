@@ -3,7 +3,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { NodeRedApp, NodeConfig, NodeRedNode, NodeMessage } from '../../types/node-red'
 import { S2PebcConfigNode } from '../../types/config-nodes'
-import { InstructionStatus, MessageType, PEBCPowerConstraintsInput, PowerForecastInput, PowerMeasurementValue, gridConnectionToAmpsPerPhase, gridConnectionToWatts, parsePEBCPowerConstraintsInput } from '../../lib/s2/messages'
+import { InstructionStatus, InstructionStatusValue, MessageType, PEBCPowerConstraintsInput, PowerForecastInput, PowerMeasurementValue, gridConnectionToAmpsPerPhase, gridConnectionToWatts, parsePEBCPowerConstraintsInput } from '../../lib/s2/messages'
 import { parsePebcInstruction, getActiveElement, getNextElementStart, capForecastToSchedule, PebcSchedule, ScheduleElement } from '../../lib/s2/schedule'
 
 interface S2PebcNodeConfig extends NodeConfig {
@@ -32,13 +32,15 @@ const SCHEDULE_CONTEXT_KEY = 's2PebcSchedule'
  *   [Forecast command source]          -> [s2-pebc input]  (optional - to cap the forecast to the accumulated schedule)
  *   [PowerMeasurement command source] -> [s2-pebc input]  (optional - to resolve which side of an
  *                                          asymmetric bound currently applies; see output port 1)
+ *   [Abort command source]            -> [s2-pebc input]  (optional - { command: 'Abort', instructionId? } gives up on
+ *                                          an accepted instruction, by default the active one)
  *   [s2-pebc output 1] -> downstream flow (active element dispatch)
  *   [s2-pebc output 2] -> downstream flow (full accumulated schedule dump)
  *   [s2-pebc output 3] -> [s2-rm input]  (PowerConstraints / InstructionStatus / Forecast commands)
  *
  * Output port 1 - active element:
- *   Active element: { cemId, payload: { startTime, endTime, duration, lowerBound, upperBound, commodityQuantity, direction, limitW } }
- *   Released (no PEBC bound active - last instruction revoked, or its final element ended with
+ *   Active element: { cemId, payload: { startTime, endTime, duration, lowerBound, upperBound, commodityQuantity, instructionId, direction, limitW } }
+ *   Released (no PEBC bound active - last instruction revoked or aborted, or its final element ended with
  *   nothing queued after it): { cemId, payload: { lowerBound: null, upperBound: null, commodityQuantity, direction, limitW: null } }
  *   `direction` ('import' or 'export') and `limitW` (watts) are resolved from the last known
  *   PowerMeasurement for that commodity, if any was wired in; `direction` defaults to 'import'
@@ -55,8 +57,8 @@ const SCHEDULE_CONTEXT_KEY = 's2PebcSchedule'
  *   { payload: { command: 'PowerConstraints', constraints } }
  *   { payload: { command: 'InstructionStatus', cemId, instructionId, status } }
  *     status is STARTED when an instruction's slot becomes active, SUCCEEDED once all of an
- *     instruction's slots have elapsed without being revoked, and REVOKED on an incoming
- *     RevokeObject for that instruction.
+ *     instruction's slots have elapsed without being revoked or aborted, REVOKED on an incoming
+ *     RevokeObject for that instruction, and ABORTED on an Abort command for it.
  *   { payload: { command: 'Forecast', cemId, forecast } }  (forecast capped to the accumulated schedule, if any)
  */
 export = function (RED: NodeRedApp): void {
@@ -118,7 +120,7 @@ export = function (RED: NodeRedApp): void {
     const pebcSlots = new Map<number, { element: ScheduleElement, commodityQuantity: string, cemId: string, instructionId: string }>()
 
     // Deduplication: track last emitted active element to suppress identical re-emits from the CEM.
-    let lastEmittedActive: { startMs: number, lowerBound: number | null, upperBound: number | null, commodityQuantity: string } | null = null
+    let lastEmittedActive: { startMs: number, lowerBound: number | null, upperBound: number | null, commodityQuantity: string, instructionId?: string } | null = null
     let duplicateActiveCount = 0
 
     // Latest signed PowerMeasurement value per commodity quantity (positive = import, negative = export).
@@ -187,7 +189,8 @@ export = function (RED: NodeRedApp): void {
         lastEmittedActive.startMs === el.startMs &&
         lastEmittedActive.lowerBound === el.lowerBound &&
         lastEmittedActive.upperBound === el.upperBound &&
-        lastEmittedActive.commodityQuantity === schedule.commodityQuantity
+        lastEmittedActive.commodityQuantity === schedule.commodityQuantity &&
+        lastEmittedActive.instructionId === el.instructionId
 
       if (isDuplicate) {
         duplicateActiveCount++
@@ -196,7 +199,7 @@ export = function (RED: NodeRedApp): void {
         return
       }
 
-      lastEmittedActive = { startMs: el.startMs, lowerBound: el.lowerBound, upperBound: el.upperBound, commodityQuantity: schedule.commodityQuantity }
+      lastEmittedActive = { startMs: el.startMs, lowerBound: el.lowerBound, upperBound: el.upperBound, commodityQuantity: schedule.commodityQuantity, instructionId: el.instructionId }
       duplicateActiveCount = 0
       updateNodeStatus()
 
@@ -217,6 +220,7 @@ export = function (RED: NodeRedApp): void {
           lowerBound: el.lowerBound,
           upperBound: el.upperBound,
           commodityQuantity: schedule.commodityQuantity,
+          instructionId: el.instructionId,
           direction,
           limitW: resolveLimitW(direction, el.lowerBound, el.upperBound)
         }
@@ -343,24 +347,43 @@ export = function (RED: NodeRedApp): void {
       const revokedId = payload.object_id as string | undefined
       const revokedObjectType = payload.object_type as string | undefined
       if (!revokedId || !revokedObjectType || !revokedObjectType.endsWith('.Instruction')) return
+      dropInstruction(revokedId, InstructionStatus.REVOKED)
+    }
 
+    function handleAbort (msg: NodeMessage): void {
+      const payload = msg.payload as Record<string, unknown>
+      const schedule = buildCurrentSchedule()
+      const instructionId = payload.instructionId ?? (schedule && getActiveElement(schedule, Date.now())?.instructionId)
+      if (typeof instructionId === 'string') dropInstruction(instructionId, InstructionStatus.ABORTED)
+    }
+
+    function dropInstruction (instructionId: string, status: InstructionStatusValue): void {
       let found = false
       let commodityQuantity = ''
+      // An Abort carries no cemId: use the CEM the instruction came from.
+      let cemId = ''
       for (const [key, slot] of pebcSlots.entries()) {
-        if (slot.instructionId === revokedId) {
+        if (slot.instructionId === instructionId) {
           commodityQuantity = slot.commodityQuantity
+          cemId = slot.cemId
           pebcSlots.delete(key)
           found = true
         }
       }
       if (!found) return
 
-      node.send([null, null, { payload: { command: 'InstructionStatus', cemId: msg.cemId, instructionId: revokedId, status: InstructionStatus.REVOKED } }])
+      node.send([null, null, { payload: { command: 'InstructionStatus', cemId, instructionId, status } }])
 
       if (pebcSlots.size === 0) {
         if (scheduleTimer) { clearTimeout(scheduleTimer); scheduleTimer = null }
         node.context().set(SCHEDULE_CONTEXT_KEY, null)
-        emitReleased(msg.cemId || '', commodityQuantity)
+        emitReleased(cemId, commodityQuantity)
+        // Else a restart within the instruction's time would restore it and report STARTED again.
+        try {
+          fs.rmSync(scheduleFile, { force: true })
+        } catch (e) {
+          node.warn('Failed to remove persisted S2 schedule: ' + (e as Error).message)
+        }
       } else {
         const sorted = [...pebcSlots.values()].sort((a, b) => a.element.startMs - b.element.startMs)
         const rebuilt: PebcSchedule = {
@@ -371,14 +394,14 @@ export = function (RED: NodeRedApp): void {
           elements: sorted.map(s => ({ ...s.element, instructionId: s.instructionId }))
         }
         applySchedule(rebuilt)
-        // The revoked slot may have been the currently-active one, leaving a gap before the
+        // The dropped slot may have been the currently-active one, leaving a gap before the
         // next queued slot starts - applySchedule's emitActiveElement no-ops when nothing is
-        // currently active, so it would otherwise leave output 1 stuck on the revoked element's
-        // stale bounds. Only release when something WAS actively constraining before this
-        // revoke (lastEmittedActive): a schedule whose next slot simply hasn't started yet
+        // currently active, so it would otherwise leave output 1 stuck on the dropped element's
+        // stale bounds. Only release when something WAS actively constraining before
+        // (lastEmittedActive): a schedule whose next slot simply hasn't started yet
         // must stay silent, per the "not-yet-started schedule" rule.
         if (lastEmittedActive !== null && !getActiveElement(rebuilt, Date.now())) {
-          emitReleased(msg.cemId || '', commodityQuantity)
+          emitReleased(cemId, commodityQuantity)
         }
       }
     }
@@ -445,6 +468,7 @@ export = function (RED: NodeRedApp): void {
           lowerBound: el.lowerBound,
           upperBound: el.upperBound,
           commodityQuantity: schedule.commodityQuantity,
+          instructionId: el.instructionId,
           direction,
           limitW: resolveLimitW(direction, el.lowerBound, el.upperBound)
         }
@@ -481,6 +505,11 @@ export = function (RED: NodeRedApp): void {
       }
       if (payload && typeof payload === 'object' && payload.command === 'PowerMeasurement') {
         handlePowerMeasurement(msg)
+        done()
+        return
+      }
+      if (payload && typeof payload === 'object' && payload.command === 'Abort') {
+        handleAbort(msg)
         done()
         return
       }

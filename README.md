@@ -208,6 +208,19 @@ If a `s2-pebc` node is present, inject this into its input instead of directly i
 
 Constraints are stored at the node level and automatically (re-)sent whenever a CEM selects PEBC.
 
+## Aborting a PEBC instruction
+
+When your device cannot keep to an instruction that `s2-pebc` already passed on, send an `Abort` command into the `s2-pebc` input (not the s2-rm input):
+
+```json
+{
+  "command": "Abort",
+  "instructionId": "<payload.instructionId from output 1>"
+}
+```
+
+`s2-pebc` drops all slots of that instruction, as after a `RevokeObject`, and reports `ABORTED` to the CEM. Without `instructionId` it aborts the instruction of the active element, and does nothing when none is active.
+
 ## Updating available control types at runtime
 
 `NOT_CONTROLABLE` in `ResourceManagerDetails.available_control_types` is opt-out: `s2-rm-config`'s and `s2-resource`'s control-types checklist has an `Include "Not Controllable" in advertised control types` checkbox, checked by default for newly created nodes, so a CEM can choose "don't control this resource" unless you explicitly uncheck it. Beyond that, the advertised list normally comes from deploy-time config (`s2-rm-config`'s control-types list, or `s2-resource`'s `Control type` selection).

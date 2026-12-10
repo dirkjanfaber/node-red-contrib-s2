@@ -16,9 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `s2-cem-sim`: a `PriceProfile` input replays a day-ahead price profile. At each price, OMBC and FRBC resources get the mode that consumes the most electric power when cheap and the least when expensive. **Speed** replays a day in minutes. New example: `cem-simulator-price-replay`. (#129)
 - Examples with node-red-contrib-victron, each against `s2-cem-sim`: `victron-ess-battery-frbc` (an ESS battery as FRBC, on the Multi's AC power setpoint), `victron-evcs-ombc` (an EV Charging Station as OMBC) and `victron-ess-grid-pebc` (a PEBC envelope on the ESS grid setpoint and feed-in limit). They need a GX device or the Venus OS container. (#130)
 - Example `s2-connect-pairing`: a PEBC resource paired with a CEM that uses S2 Connect, step by step.
+- `s2-pebc`: an `Abort` command on the input gives up on an instruction, for example when the device cannot keep to the limit. Its slots are dropped as after a revoke, and the CEM gets `ABORTED`. Output 1 now carries the `instructionId` of the active element.
 
 ### Fixed
 
+- `s2-pebc` restored the last instruction after a restart when it had been revoked, and reported `STARTED` for it again.
 - `s2-ombc` and `s2-resource` with OMBC reported a stale mode when a CEM selected OMBC again after selecting another control type: the default status, the mode confirmed before any CEM selected OMBC, instead of the mode confirmed last. Every confirmed mode now also becomes the default.
 - `s2-dbus` and `s2-resource` with Transport: D-Bus did not set a power reading sent as `values` in the S2 shape (`[{ commodity_quantity, value }]`), which `s2-ombc` accepts, and warned instead. With built-in FRBC the reading was lost. They now take it, and warn when no entry matches the configured Power Meas. (#125)
 - `s2-rm` and `s2-resource` accepted a `RevokeObject` whose `object_type` named another control type than the open instruction with that ID. A queued instruction was then revoked anyway, and one already passed on to the flow got OK without a `REVOKED`. They now answer such a revoke with `PERMANENT_ERROR`. (#123)
