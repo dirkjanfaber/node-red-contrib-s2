@@ -645,6 +645,18 @@ describe('s2-pebc - RevokeObject handling', () => {
     expect(startedCmd.instructionId).toBe('instr-b')
     expect(startedCmd.status).toBe('STARTED')
   })
+
+  it('does not restore the only instruction after a restart when it was revoked', () => {
+    const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 's2-pebc-test-'))
+    createdTmpDirs.push(userDir)
+    const { handlers } = setupNode({ id: 'restart-node' }, DEFAULT_PEBC_CONFIG, { userDir })
+    handlers.input(pebcInstructionMsg('cem-1', Date.now(), { instructionId: 'instr-a' }), jest.fn(), jest.fn())
+    handlers.input(revokeMsg('cem-1', 'instr-a', 'PEBC.Instruction'), jest.fn(), jest.fn())
+
+    const { node: restarted } = setupNode({ id: 'restart-node' }, DEFAULT_PEBC_CONFIG, { userDir })
+
+    expect(restarted.send as jest.Mock).not.toHaveBeenCalled()
+  })
 })
 
 describe('s2-pebc - InstructionStatus(STARTED) on dispatch', () => {

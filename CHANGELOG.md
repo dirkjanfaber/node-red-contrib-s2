@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `s2-pebc` restored the last instruction after a restart when it had been revoked, and reported `STARTED` for it again.
 - `s2-ombc` and `s2-resource` with OMBC reported a stale mode when a CEM selected OMBC again after selecting another control type: the default status, the mode confirmed before any CEM selected OMBC, instead of the mode confirmed last. Every confirmed mode now also becomes the default.
 - `s2-dbus` and `s2-resource` with Transport: D-Bus did not set a power reading sent as `values` in the S2 shape (`[{ commodity_quantity, value }]`), which `s2-ombc` accepts, and warned instead. With built-in FRBC the reading was lost. They now take it, and warn when no entry matches the configured Power Meas. (#125)
 - `s2-rm` and `s2-resource` accepted a `RevokeObject` whose `object_type` named another control type than the open instruction with that ID. A queued instruction was then revoked anyway, and one already passed on to the flow got OK without a `REVOKED`. They now answer such a revoke with `PERMANENT_ERROR`. (#123)

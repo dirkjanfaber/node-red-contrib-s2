@@ -361,6 +361,12 @@ export = function (RED: NodeRedApp): void {
         if (scheduleTimer) { clearTimeout(scheduleTimer); scheduleTimer = null }
         node.context().set(SCHEDULE_CONTEXT_KEY, null)
         emitReleased(msg.cemId || '', commodityQuantity)
+        // Else a restart within the instruction's time would restore it and report STARTED again.
+        try {
+          fs.rmSync(scheduleFile, { force: true })
+        } catch (e) {
+          node.warn('Failed to remove persisted S2 schedule: ' + (e as Error).message)
+        }
       } else {
         const sorted = [...pebcSlots.values()].sort((a, b) => a.element.startMs - b.element.startMs)
         const rebuilt: PebcSchedule = {
