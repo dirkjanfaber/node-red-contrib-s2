@@ -51,7 +51,8 @@
   <h3>Input</h3>
   <dl class="message-properties">
     <dt>payload <span class="property-type">object</span></dt>
-    <dd>S2 "from CEM" messages and enriched instructions forwarded from <b>s2-rm</b>, as-is. Also accepts <code>{ command: 'Forecast', cemId, forecast }</code> and <code>{ command: 'PowerMeasurement', cemId, values }</code>.</dd>
+    <dd>S2 "from CEM" messages and enriched instructions forwarded from <b>s2-rm</b>, as-is. Also accepts <code>{ command: 'Forecast', cemId, forecast }</code> and <code>{ command: 'PowerMeasurement', cemId, values }</code>.
+    <br><code>{ command: 'Abort', instructionId }</code> gives up on an instruction, for example when the device cannot keep to the limit: all its slots are dropped, as after a revoke, and the CEM gets <code>ABORTED</code>. Without <code>instructionId</code> it aborts the instruction of the active element, or does nothing when none is active.</dd>
   </dl>
   <h3>Outputs</h3>
   <ol class="node-ports">
@@ -59,12 +60,14 @@
       <dl class="message-properties">
         <dt>payload.startTime / endTime / duration / lowerBound / upperBound / commodityQuantity</dt>
         <dd>The schedule's currently active element, emitted when it becomes effective.</dd>
+        <dt>payload.instructionId <span class="property-type">string</span></dt>
+        <dd>The instruction this element belongs to, for an <code>Abort</code> command.</dd>
         <dt>payload.direction <span class="property-type">'import' | 'export'</span></dt>
         <dd>Which side of the bound currently applies, from the sign of the last <code>PowerMeasurement</code> received for this commodity (positive/none seen yet = <code>'import'</code>, negative = <code>'export'</code>).</dd>
         <dt>payload.limitW <span class="property-type">number | null</span></dt>
         <dd>Magnitude, in watts, of whichever bound matches <code>direction</code> (<code>upperBound</code> for import, <code>|lowerBound|</code> for export) - useful when your hardware only supports a single settable limit and you need to know which value to apply. <code>null</code> when that bound is unbounded.</dd>
       </dl>
-      When no PEBC bound is active any more - the last instruction is revoked, or its final element ends with nothing queued after it - a released element is emitted instead, with <code>lowerBound</code> and <code>upperBound</code> both <code>null</code>. Treat that explicitly as "no PEBC-imposed limit right now", not as "no data yet".
+      When no PEBC bound is active any more - the last instruction is revoked or aborted, or its final element ends with nothing queued after it - a released element is emitted instead, with <code>lowerBound</code> and <code>upperBound</code> both <code>null</code>. Treat that explicitly as "no PEBC-imposed limit right now", not as "no data yet".
       <br>If you've wired in <code>PowerMeasurement</code>, this output is also re-emitted (with updated <code>direction</code>/<code>limitW</code>) whenever a measurement flips which side of an asymmetric bound applies mid-slot - without resending <code>InstructionStatus</code> on output 3, since the instruction itself hasn't changed.
       <br>Non-PEBC instructions are ignored silently, so this node can be wired in parallel with s2-ombc downstream of the same s2-rm.
     </li>

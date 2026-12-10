@@ -659,6 +659,81 @@ describe('s2-pebc - RevokeObject handling', () => {
   })
 })
 
+describe('s2-pebc - Abort command', () => {
+  beforeEach(() => { jest.useFakeTimers() })
+  afterEach(() => { jest.useRealTimers() })
+
+  function statusCommands (node: Record<string, unknown>) {
+    return commandCalls(node)
+      .map(c => ((c[0] as unknown[])[2] as { payload: Record<string, unknown> }).payload)
+      .filter(cmd => cmd.command === 'InstructionStatus')
+  }
+
+  it.each([
+    ['with its instructionId', { command: 'Abort', instructionId: 'instr-a' }],
+    ['without an instructionId', { command: 'Abort' }]
+  ])('aborts every slot of the active instruction %s', (_name, abort) => {
+    const { node, handlers } = setupNode()
+    const now = Date.now()
+    handlers.input(pebcInstructionMsg('cem-1', now, { instructionId: 'instr-a' }), jest.fn(), jest.fn())
+    handlers.input(pebcInstructionMsg('cem-1', now + SLOT, { instructionId: 'instr-a' }), jest.fn(), jest.fn())
+    handlers.input(pebcInstructionMsg('cem-1', now + 2 * SLOT, { instructionId: 'instr-b' }), jest.fn(), jest.fn())
+    ;(node.send as jest.Mock).mockClear()
+
+    handlers.input({ payload: abort }, jest.fn(), jest.fn())
+
+    // s2-rm finds the session by cemId, which the Abort itself does not carry.
+    expect(statusCommands(node)).toEqual([{ command: 'InstructionStatus', cemId: 'cem-1', instructionId: 'instr-a', status: 'ABORTED' }])
+    const released = (activeCalls(node)[0][0] as unknown[])[0] as { cemId: string, payload: Record<string, unknown> }
+    expect(released.cemId).toBe('cem-1')
+    expect(released.payload).toMatchObject({ lowerBound: null, upperBound: null })
+
+    ;(node.send as jest.Mock).mockClear()
+    jest.advanceTimersByTime(2 * SLOT)
+    expect(statusCommands(node)).toEqual([expect.objectContaining({ instructionId: 'instr-b', status: 'STARTED' })])
+  })
+
+  it.each([
+    ['no instruction is active', { command: 'Abort' }],
+    ['the instruction was aborted already', { command: 'Abort', instructionId: 'instr-aborted' }],
+    ['the instructionId is unknown', { command: 'Abort', instructionId: 'no-such-id' }]
+  ])('does nothing when %s', (_name, abort) => {
+    const { node, handlers } = setupNode()
+    const now = Date.now()
+    handlers.input(pebcInstructionMsg('cem-1', now, { instructionId: 'instr-aborted' }), jest.fn(), jest.fn())
+    handlers.input(pebcInstructionMsg('cem-1', now + SLOT, { instructionId: 'instr-future' }), jest.fn(), jest.fn())
+    handlers.input({ payload: { command: 'Abort', instructionId: 'instr-aborted' } }, jest.fn(), jest.fn())
+    ;(node.send as jest.Mock).mockClear()
+
+    handlers.input({ payload: abort }, jest.fn(), jest.fn())
+
+    expect(node.send as jest.Mock).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(SLOT)
+    expect(statusCommands(node)).toEqual([expect.objectContaining({ instructionId: 'instr-future', status: 'STARTED' })])
+  })
+
+  it('reports the instructionId of the active element on output 1, also when the direction flips', () => {
+    const { node, handlers } = setupNode()
+    handlers.input(pebcInstructionMsg('cem-1', Date.now(), { instructionId: 'instr-a', upper: 5000, lower: -2000 }), jest.fn(), jest.fn())
+    handlers.input({ payload: { command: 'PowerMeasurement', values: [{ commodity_quantity: 'ELECTRIC.POWER.3_PHASE_SYMMETRIC', value: -100 }] } }, jest.fn(), jest.fn())
+
+    const instructionIds = activeCalls(node).map(c => ((c[0] as unknown[])[0] as { payload: { instructionId: string } }).payload.instructionId)
+    expect(instructionIds).toEqual(['instr-a', 'instr-a'])
+  })
+
+  it('does not restore the only instruction after a restart when it was aborted', () => {
+    const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 's2-pebc-test-'))
+    createdTmpDirs.push(userDir)
+    const { handlers } = setupNode({ id: 'restart-node' }, DEFAULT_PEBC_CONFIG, { userDir })
+    handlers.input(pebcInstructionMsg('cem-1', Date.now(), { instructionId: 'instr-a' }), jest.fn(), jest.fn())
+    handlers.input({ payload: { command: 'Abort' } }, jest.fn(), jest.fn())
+
+    const { node: restarted } = setupNode({ id: 'restart-node' }, DEFAULT_PEBC_CONFIG, { userDir })
+
+    expect(restarted.send as jest.Mock).not.toHaveBeenCalled()
+  })
+})
+
 describe('s2-pebc - InstructionStatus(STARTED) on dispatch', () => {
   beforeEach(() => { jest.useFakeTimers() })
   afterEach(() => { jest.useRealTimers() })
