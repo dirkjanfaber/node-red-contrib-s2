@@ -387,6 +387,17 @@ describe('s2-pebc - duplicate active element deduplication', () => {
     expect(activeCalls(node).length).toBe(2)
   })
 
+  it('emits again when another instruction replaces the active one with the same bounds', () => {
+    const { node, handlers } = setupNode()
+    const now = Date.now()
+
+    handlers.input(pebcInstructionMsg('cem-1', now, { instructionId: 'instr-a' }), jest.fn(), jest.fn())
+    handlers.input(pebcInstructionMsg('cem-1', now, { instructionId: 'instr-b' }), jest.fn(), jest.fn())
+
+    const instructionIds = activeCalls(node).map(c => ((c[0] as unknown[])[0] as { payload: { instructionId: string } }).payload.instructionId)
+    expect(instructionIds).toEqual(['instr-a', 'instr-b'])
+  })
+
   it('shows duplicate count in node status when duplicates are received', () => {
     const { node, handlers } = setupNode()
     const now = Date.now()

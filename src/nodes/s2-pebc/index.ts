@@ -120,7 +120,7 @@ export = function (RED: NodeRedApp): void {
     const pebcSlots = new Map<number, { element: ScheduleElement, commodityQuantity: string, cemId: string, instructionId: string }>()
 
     // Deduplication: track last emitted active element to suppress identical re-emits from the CEM.
-    let lastEmittedActive: { startMs: number, lowerBound: number | null, upperBound: number | null, commodityQuantity: string } | null = null
+    let lastEmittedActive: { startMs: number, lowerBound: number | null, upperBound: number | null, commodityQuantity: string, instructionId?: string } | null = null
     let duplicateActiveCount = 0
 
     // Latest signed PowerMeasurement value per commodity quantity (positive = import, negative = export).
@@ -189,7 +189,8 @@ export = function (RED: NodeRedApp): void {
         lastEmittedActive.startMs === el.startMs &&
         lastEmittedActive.lowerBound === el.lowerBound &&
         lastEmittedActive.upperBound === el.upperBound &&
-        lastEmittedActive.commodityQuantity === schedule.commodityQuantity
+        lastEmittedActive.commodityQuantity === schedule.commodityQuantity &&
+        lastEmittedActive.instructionId === el.instructionId
 
       if (isDuplicate) {
         duplicateActiveCount++
@@ -198,7 +199,7 @@ export = function (RED: NodeRedApp): void {
         return
       }
 
-      lastEmittedActive = { startMs: el.startMs, lowerBound: el.lowerBound, upperBound: el.upperBound, commodityQuantity: schedule.commodityQuantity }
+      lastEmittedActive = { startMs: el.startMs, lowerBound: el.lowerBound, upperBound: el.upperBound, commodityQuantity: schedule.commodityQuantity, instructionId: el.instructionId }
       duplicateActiveCount = 0
       updateNodeStatus()
 
