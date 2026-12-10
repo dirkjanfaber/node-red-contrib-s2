@@ -1,0 +1,215 @@
+[
+    {
+        "id": "5c2a0e1f7b3d0001",
+        "type": "tab",
+        "label": "S2 Connect pairing",
+        "disabled": false,
+        "info": "Pairs a resource with a CEM that uses S2 Connect, and shows the CEM's power envelopes (PEBC). Any S2 Connect CEM with PEBC will do. To try it on this machine, run the CEM engine of ElaadNL's open-source [resflex-open-s2-hems-connector](https://github.com/ElaadNL/resflex-open-s2-hems-connector) with a fixed pairing code (see its `cem_engine/README.md` for the install):\n\n```\npython run.py --port 8443 --pairing-token test1234\n```\n\n**Pair**\n1. Open the s2-cem-config *S2 Connect CEM*: Connection is S2 Connect, with the Pairing URL your CEM shows. For the CEM engine above: `https://127.0.0.1:8443/api/s2_pebc/pairing/`.\n2. Open the s2-websocket node, enter the pairing code the CEM shows (`test1234` above) and click **Pair**. This works before a deploy. The CEM's self-signed certificate is pinned at pairing.\n3. Deploy. The s2-websocket node gets a WebSocket URL and token from the CEM for each session; it shows `not paired` until the resource is paired.\n\nThe pairing is kept in `.s2/` in the Node-RED user directory, so a restart needs no new pairing. It holds for the Pairing URL it was made with: after changing that URL, pair again. Pairing again replaces it.\n\n**Try it**\nWith the CEM engine above, list the paired resources and send an envelope to this one:\n\n```\ncurl -sk https://127.0.0.1:8443/api/nodes\ncurl -sk -X POST https://127.0.0.1:8443/api/send-instruction -H \"Content-Type: application/json\" -d '{\"node_id\":\"<node id>\",\"power_envelopes\":[{\"commodity_quantity\":\"ELECTRIC.POWER.3_PHASE_SYMMETRIC\",\"upper_limit\":500,\"lower_limit\":0}],\"duration\":60000}'\n```\n\ns2-pebc shows the active envelope, and the *Active envelope* debug node shows it in the sidebar.\n\n**Adapt**\nGive each resource its own Resource ID, a UUID, in its s2-rm-config. Replace the inject's example grid power with your meter's: S2 requires a resource to provide at least one power measurement. For another control type, replace s2-pebc with the matching node, and set Control types in the s2-rm-config.",
+        "env": []
+    },
+    {
+        "id": "5c2a0e1f7b3d0002",
+        "type": "comment",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "Pair in the s2-websocket node first - see this tab's description",
+        "info": "",
+        "x": 330,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "5c2a0e1f7b3d0003",
+        "type": "s2-websocket",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "",
+        "cem": "5c2a0e1f7b3d0020",
+        "rmConfig": "5c2a0e1f7b3d0021",
+        "reconnectInterval": 5,
+        "debug": false,
+        "x": 180,
+        "y": 220,
+        "wires": [
+            [
+                "5c2a0e1f7b3d0004"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d0004",
+        "type": "s2-rm",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "RM - grid connection",
+        "rmConfig": "5c2a0e1f7b3d0021",
+        "cem": "",
+        "x": 420,
+        "y": 220,
+        "wires": [
+            [
+                "5c2a0e1f7b3d00a2"
+            ],
+            [
+                "5c2a0e1f7b3d0005",
+                "5c2a0e1f7b3d0006"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d0005",
+        "type": "s2-pebc",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "",
+        "pebcConfig": "5c2a0e1f7b3d0022",
+        "x": 660,
+        "y": 220,
+        "wires": [
+            [
+                "5c2a0e1f7b3d0007"
+            ],
+            [],
+            [
+                "5c2a0e1f7b3d00a4"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d0006",
+        "type": "debug",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "S2 messages",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 670,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "5c2a0e1f7b3d0007",
+        "type": "debug",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "Active envelope",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 920,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "5c2a0e1f7b3d0008",
+        "type": "inject",
+        "z": "5c2a0e1f7b3d0001",
+        "name": "Grid power (example value)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "10",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "",
+        "payload": "{\"command\":\"PowerMeasurement\",\"cemId\":\"cem\",\"values\":[{\"commodity_quantity\":\"ELECTRIC.POWER.3_PHASE_SYMMETRIC\",\"value\":1500}]}",
+        "payloadType": "json",
+        "x": 200,
+        "y": 380,
+        "wires": [
+            [
+                "5c2a0e1f7b3d0004"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d00a1",
+        "type": "junction",
+        "z": "5c2a0e1f7b3d0001",
+        "x": 80,
+        "y": 160,
+        "wires": [
+            [
+                "5c2a0e1f7b3d0003"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d00a2",
+        "type": "junction",
+        "z": "5c2a0e1f7b3d0001",
+        "x": 540,
+        "y": 120,
+        "wires": [
+            [
+                "5c2a0e1f7b3d00a1"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d00a3",
+        "type": "junction",
+        "z": "5c2a0e1f7b3d0001",
+        "x": 300,
+        "y": 320,
+        "wires": [
+            [
+                "5c2a0e1f7b3d0004"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d00a4",
+        "type": "junction",
+        "z": "5c2a0e1f7b3d0001",
+        "x": 780,
+        "y": 280,
+        "wires": [
+            [
+                "5c2a0e1f7b3d00a3"
+            ]
+        ]
+    },
+    {
+        "id": "5c2a0e1f7b3d0020",
+        "type": "s2-cem-config",
+        "name": "S2 Connect CEM",
+        "connection": "s2connect",
+        "url": "",
+        "apiPrefix": "",
+        "pairingUrl": "https://127.0.0.1:8443/api/s2_pebc/pairing/"
+    },
+    {
+        "id": "5c2a0e1f7b3d0021",
+        "type": "s2-rm-config",
+        "name": "S2 RM grid connection",
+        "resourceId": "6d1f3b8a-4c2e-4f7a-9b05-2e8c7a1d3f64",
+        "rmName": "Grid connection",
+        "roles": "ENERGY_CONSUMER",
+        "controlTypes": "POWER_ENVELOPE_BASED_CONTROL",
+        "serialNumber": "",
+        "manufacturer": "Victron Energy",
+        "model": "Virtual RM",
+        "firmwareVersion": "1.0.0",
+        "providesPowerMeasurement": "3_PHASE_SYMMETRIC",
+        "providesForecast": false,
+        "instructionPollIntervalMs": 2000,
+        "skipInstructionStatus": false
+    },
+    {
+        "id": "5c2a0e1f7b3d0022",
+        "type": "s2-pebc-config",
+        "name": "Grid 3x25A",
+        "gridConnection": "3x25A",
+        "customMaxPowerW": "",
+        "constraints": ""
+    }
+]
