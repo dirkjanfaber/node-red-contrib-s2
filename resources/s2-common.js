@@ -44,25 +44,32 @@ window.__s2Common.rmConfigSharedBy = function (RED, node, rmConfigId) {
 
 // The editor validates a node only when that node is added or edited, but whether an s2-rm
 // shares its s2-rm-config depends on the other s2-rm nodes. So when one is added, removed or
-// edited, check the others again: deleting the old tab after an "Import copy" would otherwise
+// edited, check them all again: deleting the old tab after an "Import copy" would otherwise
 // leave the copy marked invalid until it was opened, and undoing that delete leave it valid.
+// One pass after the events, so an import or a load of many s2-rm nodes costs a single pass.
 window.__s2Common.watchSharedRmConfigs = function (RED) {
   if (window.__s2Common._watchingSharedRmConfigs) return
   window.__s2Common._watchingSharedRmConfigs = true
 
-  const revalidateOthers = function (node) {
-    if (node.type !== 's2-rm') return
+  let scheduled = false
+  const revalidateAll = function () {
+    scheduled = false
     RED.nodes.eachNode(function (n) {
-      if (n.type === 's2-rm' && n.id !== node.id) {
+      if (n.type === 's2-rm') {
         RED.editor.validateNode(n)
         n.dirty = true
       }
     })
     RED.view.redraw()
   }
-  RED.events.on('nodes:add', revalidateOthers)
-  RED.events.on('nodes:remove', revalidateOthers)
-  RED.events.on('nodes:change', revalidateOthers)
+  const schedule = function (node) {
+    if (node.type !== 's2-rm' || scheduled) return
+    scheduled = true
+    window.setTimeout(revalidateAll, 0)
+  }
+  RED.events.on('nodes:add', schedule)
+  RED.events.on('nodes:remove', schedule)
+  RED.events.on('nodes:change', schedule)
 }
 
 // A CEM tells resources apart by resource ID only, and copy-paste or a repeated import copies the
