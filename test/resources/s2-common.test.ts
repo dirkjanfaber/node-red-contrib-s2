@@ -8,6 +8,7 @@ interface S2Common {
   generateUuid: () => string
   resourceIdNeedsReplacing: (RED: unknown, node: EditorNode) => boolean
   watchResourceIds: (RED: unknown) => void
+  watchSharedRmConfigs: (RED: unknown) => void
   isUuid: (value: string) => boolean
   isEnvRef: (value: string) => boolean
   rmConfigSharedBy: (RED: unknown, node: EditorNode, rmConfigId: string) => string | null
@@ -290,6 +291,99 @@ describe('s2-common - rmConfigSharedBy', () => {
     const node = { id: 'rm1', type: 's2-rm', rmConfig: '' }
     const other = { id: 'rm2', type: 's2-rm', rmConfig: '' }
     expect(rmConfigSharedBy(fakeRED([node, other]), node, '')).toBeNull()
+  })
+})
+
+// Mimics the editor pieces watchSharedRmConfigs relies on; validateNode runs the s2-rm
+// rmConfig validator, as the editor does with the node's defaults. Timers wait for flush().
+function fakeRmEditor (nodes: Array<EditorNode & { valid?: boolean }>) {
+  const timers: Array<() => void> = []
+  const s2 = loadS2Common({ setTimeout: (cb: () => void) => { timers.push(cb) } })
+  const { RED: base } = fakeEditor()
+  const validations: string[] = []
+  const redraws: number[] = []
+  const RED = {
+    ...base,
+    nodes: fakeRED(nodes).nodes,
+    editor: {
+      validateNode: (n: EditorNode & { valid?: boolean }) => {
+        validations.push(n.id)
+        n.valid = !s2.rmConfigSharedBy(RED, n, n.rmConfig ?? '')
+      }
+    },
+    view: { redraw: () => { redraws.push(1) } }
+  }
+  s2.watchSharedRmConfigs(RED)
+  const flush = () => { timers.splice(0).forEach(cb => cb()) }
+  return { RED, flush, validations, redraws }
+}
+
+describe('s2-common - watchSharedRmConfigs', () => {
+  it('clears the mark on an s2-rm once the other s2-rm on its config is removed', () => {
+    const original = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const copy = { id: 'rm2', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const nodes = [original, copy]
+    const { RED, flush, redraws } = fakeRmEditor(nodes)
+
+    nodes.splice(0, 1) // the editor removes the node, then emits nodes:remove
+    RED.events.emit('nodes:remove', original)
+    flush()
+
+    expect(copy.valid).toBe(true)
+    expect(redraws).toHaveLength(1)
+  })
+
+  it('checks the others again when an s2-rm is edited', () => {
+    const original = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const copy = { id: 'rm2', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const { RED, flush } = fakeRmEditor([original, copy])
+
+    copy.rmConfig = 'cfg2'
+    RED.events.emit('nodes:change', copy)
+    flush()
+
+    expect(original.valid).toBe(true)
+  })
+
+  it('marks an s2-rm again when an s2-rm on its config comes back, e.g. by undo', () => {
+    const copy = { id: 'rm2', type: 's2-rm', rmConfig: 'cfg1', valid: true }
+    const nodes = [copy]
+    const { RED, flush } = fakeRmEditor(nodes)
+
+    const original = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: true }
+    nodes.push(original)
+    RED.events.emit('nodes:add', original)
+    flush()
+
+    expect(copy.valid).toBe(false)
+  })
+
+  it('validates each s2-rm once and redraws once after a bulk import', () => {
+    const nodes: Array<EditorNode & { valid?: boolean }> = []
+    const { RED, flush, validations, redraws } = fakeRmEditor(nodes)
+
+    for (let i = 0; i < 50; i++) {
+      const rm = { id: `rm${i}`, type: 's2-rm', rmConfig: `cfg${i}` }
+      nodes.push(rm)
+      RED.events.emit('nodes:add', rm)
+    }
+    expect(validations).toHaveLength(0) // nothing until the events are done
+    flush()
+
+    expect(validations).toHaveLength(50)
+    expect(redraws).toHaveLength(1)
+    expect(nodes.every(n => n.valid)).toBe(true)
+  })
+
+  it('ignores other node types', () => {
+    const rm = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const { RED, flush, redraws } = fakeRmEditor([rm])
+
+    RED.events.emit('nodes:remove', { id: 'ws1', type: 's2-websocket', rmConfig: 'cfg1' })
+    flush()
+
+    expect(rm.valid).toBe(false)
+    expect(redraws).toHaveLength(0)
   })
 })
 

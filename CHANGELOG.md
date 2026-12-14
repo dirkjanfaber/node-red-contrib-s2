@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- The editor kept an `s2-rm` marked invalid ("Another s2-rm uses the same s2-rm-config") after the other `s2-rm` on that config was deleted, for example when a flow was imported as a copy and the old tab was deleted next. It now checks the other `s2-rm` nodes again whenever one is added, removed or edited.
+
 ## [1.2.0]
 
 ### Added
