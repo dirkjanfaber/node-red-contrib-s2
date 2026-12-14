@@ -8,6 +8,7 @@ interface S2Common {
   generateUuid: () => string
   resourceIdNeedsReplacing: (RED: unknown, node: EditorNode) => boolean
   watchResourceIds: (RED: unknown) => void
+  watchSharedRmConfigs: (RED: unknown) => void
   isUuid: (value: string) => boolean
   isEnvRef: (value: string) => boolean
   rmConfigSharedBy: (RED: unknown, node: EditorNode, rmConfigId: string) => string | null
@@ -290,6 +291,72 @@ describe('s2-common - rmConfigSharedBy', () => {
     const node = { id: 'rm1', type: 's2-rm', rmConfig: '' }
     const other = { id: 'rm2', type: 's2-rm', rmConfig: '' }
     expect(rmConfigSharedBy(fakeRED([node, other]), node, '')).toBeNull()
+  })
+})
+
+// Mimics the editor pieces watchSharedRmConfigs relies on; validateNode runs the s2-rm
+// rmConfig validator, as the editor does with the node's defaults.
+function fakeRmEditor (nodes: Array<EditorNode & { valid?: boolean }>) {
+  const s2 = loadS2Common()
+  const { RED: base, listeners } = fakeEditor()
+  const redraws: number[] = []
+  const RED = {
+    ...base,
+    nodes: fakeRED(nodes).nodes,
+    editor: {
+      validateNode: (n: EditorNode & { valid?: boolean }) => { n.valid = !s2.rmConfigSharedBy(RED, n, n.rmConfig ?? '') }
+    },
+    view: { redraw: () => { redraws.push(1) } }
+  }
+  s2.watchSharedRmConfigs(RED)
+  return { RED, listeners, redraws }
+}
+
+describe('s2-common - watchSharedRmConfigs', () => {
+  it('clears the mark on an s2-rm once the other s2-rm on its config is removed', () => {
+    const original = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const copy = { id: 'rm2', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const nodes = [original, copy]
+    const { RED, redraws } = fakeRmEditor(nodes)
+
+    nodes.splice(0, 1) // the editor removes the node, then emits nodes:remove
+    RED.events.emit('nodes:remove', original)
+
+    expect(copy.valid).toBe(true)
+    expect(redraws).toHaveLength(1)
+  })
+
+  it('checks the others again when an s2-rm is edited', () => {
+    const original = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const copy = { id: 'rm2', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const { RED } = fakeRmEditor([original, copy])
+
+    copy.rmConfig = 'cfg2'
+    RED.events.emit('nodes:change', copy)
+
+    expect(original.valid).toBe(true)
+  })
+
+  it('marks an s2-rm again when an s2-rm on its config comes back, e.g. by undo', () => {
+    const copy = { id: 'rm2', type: 's2-rm', rmConfig: 'cfg1', valid: true }
+    const nodes = [copy]
+    const { RED } = fakeRmEditor(nodes)
+
+    const original = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: true }
+    nodes.push(original)
+    RED.events.emit('nodes:add', original)
+
+    expect(copy.valid).toBe(false)
+  })
+
+  it('ignores other node types', () => {
+    const rm = { id: 'rm1', type: 's2-rm', rmConfig: 'cfg1', valid: false }
+    const { RED, redraws } = fakeRmEditor([rm])
+
+    RED.events.emit('nodes:remove', { id: 'ws1', type: 's2-websocket', rmConfig: 'cfg1' })
+
+    expect(rm.valid).toBe(false)
+    expect(redraws).toHaveLength(0)
   })
 })
 
