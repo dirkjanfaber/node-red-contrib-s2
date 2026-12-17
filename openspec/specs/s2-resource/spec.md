@@ -196,6 +196,10 @@ When `Control type: OMBC` is selected, `s2-resource`'s Control Type tab SHALL of
 - **WHEN** `s2-resource` is configured with `Control type: OMBC` and a "Default mode" selection, and a CEM selects `OPERATION_MODE_BASED_CONTROL` before anything else has confirmed a status
 - **THEN** it sends the corresponding `OMBC.Status` for that default mode, the same as if a `ModeConfirmation` had been sent to its input before the CEM connected
 
+#### Scenario: Redeploy after a confirmation
+- **WHEN** a mode other than the default mode was confirmed, and the node is redeployed with its context kept
+- **THEN** it does not confirm the default mode again, and a CEM selecting OMBC gets the mode confirmed last, unless the "Default mode" selection was changed or that mode is no longer configured
+
 #### Scenario: A later confirmation overrides the default
 - **WHEN** a `ModeConfirmation` (from the CEM, or the node's own input) is processed after the default mode was seeded
 - **THEN** it overrides the default status normally, per `control-type-ombc`'s existing confirm-handling requirements

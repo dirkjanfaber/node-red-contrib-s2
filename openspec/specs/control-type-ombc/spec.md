@@ -54,12 +54,12 @@ On receiving an OMBC instruction, `s2-ombc` SHALL resolve the referenced operati
 - **WHEN** an OMBC instruction has been acknowledged by `s2-rm` but `s2-ombc` has not been told the mode changed
 - **THEN** no `OMBC.Status` message is sent
 
-### Requirement: Reject status updates outside the active control type
-`s2-ombc` SHALL reject a confirmed-mode update and raise a warning if OMBC is not the CEM's currently selected control type, instead of sending an invalid status message.
+### Requirement: No status updates outside the active control type
+If OMBC is not the CEM's currently selected control type, `s2-ombc` SHALL NOT send a status message for a confirmed mode. It SHALL store the mode as the default status instead.
 
 #### Scenario: Confirmation arrives while OMBC is not selected
 - **WHEN** `s2-ombc` is told a mode is confirmed but the CEM's selected control type is not `OPERATION_MODE_BASED_CONTROL`
-- **THEN** no status message is sent and the node's status shows a warning
+- **THEN** no status message is sent, the mode is stored as the default (per "Pre-connection default status"), and the node's status shows a warning
 
 ### Requirement: Confirm messages may omit cemId
 `s2-ombc` SHALL accept a confirm message with no `cemId`, resolving it to the one CEM currently tracked with `OPERATION_MODE_BASED_CONTROL` selected. If no CEM currently has OMBC selected, the confirm SHALL be treated as a default (see "Pre-connection default status"). If more than one CEM currently has OMBC selected, `s2-ombc` SHALL reject the confirm with an error asking the caller to specify `cemId`.
@@ -149,8 +149,8 @@ When a CEM newly selecting OMBC has neither a persisted status nor a default, `s
 - **WHEN** the system description has modes `Off` (id `5c5b...`) and `On` (id `f65c...`), and a `ModeRequest` is emitted
 - **THEN** its `payload.modes` is `[{ id: '5c5b...', index: 0, label: 'Off' }, { id: 'f65c...', index: 1, label: 'On' }]`, and sending any one of those back as a `ModeConfirmation` confirms that mode
 
-### Requirement: Persisted status cleared when a CEM deselects OMBC
-When a CEM sends `SelectControlType` for anything other than `OPERATION_MODE_BASED_CONTROL` (including `NOT_CONTROLABLE`), `s2-ombc` SHALL clear that CEM's persisted status. A later reselection of OMBC by the same CEM SHALL then be treated exactly as if it had no persisted status at all: seeded from the default status, the last mode confirmed (per "Pre-connection default status"), or triggering a `ModeRequest` (per "Status request when no status is available") if no mode was ever confirmed. A CEM disconnecting and reconnecting without an intervening `SelectControlType` away from OMBC is unaffected - its persisted status survives that cycle unchanged.
+### Requirement: Persisted status cleared when a CEM deselects OMBC or disconnects
+When a CEM sends `SelectControlType` for anything other than `OPERATION_MODE_BASED_CONTROL` (including `NOT_CONTROLABLE`), or disconnects, `s2-ombc` SHALL clear that CEM's persisted status. A later reselection of OMBC by the same CEM SHALL then be treated exactly as if it had no persisted status at all: seeded from the default status, the last mode confirmed (per "Pre-connection default status"), or triggering a `ModeRequest` (per "Status request when no status is available") if no mode was ever confirmed. A mode the flow confirms in the meantime becomes the default, so the CEM then gets the device's mode.
 
 #### Scenario: Reselecting OMBC after switching away
 - **WHEN** a mode was confirmed before the CEM selected OMBC, another while it had OMBC selected, and the CEM selects a different control type (or `NOT_CONTROLABLE`) and later OMBC again
@@ -160,9 +160,13 @@ When a CEM sends `SelectControlType` for anything other than `OPERATION_MODE_BAS
 - **WHEN** no mode was confirmed, and a CEM selects a different control type and later OMBC again
 - **THEN** `s2-ombc` sends `SystemDescription` and emits a `ModeRequest` (per "Status request when no status is available")
 
-#### Scenario: Disconnect and reconnect without switching control type
-- **WHEN** a CEM with a persisted OMBC status disconnects and later reconnects and reselects OMBC, without ever selecting a different control type in between
-- **THEN** its persisted status is unaffected and is resent as before, unchanged from today's behavior
+#### Scenario: Disconnect and reconnect
+- **WHEN** a CEM disconnects, the flow confirms a mode, and the CEM reconnects and reselects OMBC
+- **THEN** `s2-ombc` sends `UpdateStatus` with the mode confirmed while it was disconnected
+
+#### Scenario: Stored mode no longer configured
+- **WHEN** the mode of a persisted or default status was deleted from the system description before a redeploy, and a CEM selects OMBC
+- **THEN** `s2-ombc` ignores that status, as if it had none
 
 ### Requirement: Default operation modes
 `s2-ombc-config`'s friendly editor SHALL pre-populate a "Standby/off" operation mode (zero power on all phases) for a configuration with no existing operation modes, and SHALL prevent it from being removed while in friendly mode.

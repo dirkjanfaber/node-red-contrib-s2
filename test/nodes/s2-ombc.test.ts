@@ -424,7 +424,7 @@ describe('s2-ombc - confirm mode', () => {
     expect(cmd.ombc.previousOperationModeId).toBeUndefined()
   })
 
-  it('rejects a confirmation when OMBC is not the selected control type and warns', () => {
+  it('stores a confirmation as the default when OMBC is not the selected control type', () => {
     const { node, handlers } = setupNode()
     selectControlType(handlers, 'cem-1', 'POWER_ENVELOPE_BASED_CONTROL')
     ;(node.send as jest.Mock).mockClear()
@@ -435,10 +435,10 @@ describe('s2-ombc - confirm mode', () => {
       (c: unknown[]) => Array.isArray(c[0]) && (c[0] as unknown[])[1] !== null
     )
     expect(call).toBeUndefined()
-    expect(node.status as jest.Mock).toHaveBeenCalledWith(expect.objectContaining({ fill: 'yellow' }))
+    expect(node.status as jest.Mock).toHaveBeenLastCalledWith({ fill: 'yellow', shape: 'ring', text: 'OMBC not selected - default: Normal operation' })
   })
 
-  it('rejects a confirmation when no control type has been selected yet', () => {
+  it('sends no status for a confirmation when no control type has been selected yet', () => {
     const { node, handlers } = setupNode()
 
     confirm(handlers, 'cem-1', 'mode-on')
@@ -492,6 +492,24 @@ describe('s2-ombc - confirm mode', () => {
 
     const cmd = getCommandCalls(node).find(c => c.command === 'UpdateStatus')
     expect(cmd!.ombc).toEqual({ activeOperationModeId: 'mode-on', operationModeFactor: 1 })
+  })
+
+  // #160: a flow switched the device off while the CEM had another control type selected, or was disconnected.
+  it.each([
+    ['switching away', (handlers: Record<string, (...args: unknown[]) => void>) => selectControlType(handlers, 'cem-1', 'NOT_CONTROLABLE')],
+    ['a disconnect', (handlers: Record<string, (...args: unknown[]) => void>) => handlers.input({ cemId: 'cem-1', topic: 'Disconnected' }, jest.fn(), jest.fn())]
+  ])('reports a mode confirmed after %s when OMBC is selected again', (_, leaveOmbc) => {
+    const { node, handlers } = setupNode()
+    selectControlType(handlers, 'cem-1', 'OPERATION_MODE_BASED_CONTROL')
+    confirm(handlers, 'cem-1', 'mode-on')
+    leaveOmbc(handlers)
+    confirm(handlers, 'cem-1', 'mode-standby')
+
+    ;(node.send as jest.Mock).mockClear()
+    selectControlType(handlers, 'cem-1', 'OPERATION_MODE_BASED_CONTROL')
+
+    const cmd = getCommandCalls(node).find(c => c.command === 'UpdateStatus')
+    expect(cmd!.ombc).toEqual({ activeOperationModeId: 'mode-standby', operationModeFactor: 1 })
   })
 
   it('rejects a confirm with no cemId when more than one CEM has OMBC selected', () => {

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `s2-ombc` and `s2-resource` with OMBC ignored a mode that the flow confirmed while the CEM had another control type selected or was disconnected ("OMBC not selected - confirm ignored"). When the CEM selected OMBC again, it got the mode from before: for example on, for a heater that the flow had switched off. A flow that only reports changes never corrected it, so the CEM kept the wrong mode. Such a confirmation now becomes the default, and the CEM gets it. A disconnect now clears the CEM's status, as selecting another control type does. A redeploy no longer resets the status to the *Default mode* of `s2-resource` once a mode was confirmed, unless the *Default mode* was changed. A stored mode that was deleted from the operation modes is no longer reported. (#160)
 - The editor kept an `s2-rm` marked invalid ("Another s2-rm uses the same s2-rm-config") after the other `s2-rm` on that config was deleted, for example when a flow was imported as a copy and the old tab was deleted next. It now checks the other `s2-rm` nodes again whenever one is added, removed or edited.
 
 ## [1.2.0]

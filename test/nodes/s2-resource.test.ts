@@ -80,12 +80,11 @@ const DEFAULT_DBUS_CONFIG = {
   autoCalculateEnergy: true
 }
 
-function setupNode (config: Record<string, unknown>, cemConfig: unknown = DEFAULT_CEM_CONFIG, dbusConfig: unknown = DEFAULT_DBUS_CONFIG) {
+function setupNode (config: Record<string, unknown>, cemConfig: unknown = DEFAULT_CEM_CONFIG, dbusConfig: unknown = DEFAULT_DBUS_CONFIG, nodeContext: Record<string, unknown> = {}) {
   // A resource ID per node id: the runtime refuses two running nodes with the same one.
   const merged: Record<string, unknown> = { id: 'node-test-id', cem: 'cem-cfg-id', dbusConfig: 'dbus-cfg-id', resourceId: `rid-for-${String(config.id ?? 'node-test-id')}`, ...config }
 
   const handlers: Record<string, (...args: unknown[]) => void> = {}
-  const nodeContext: Record<string, unknown> = {}
   const flowContext: Record<string, unknown> = {}
   const node: Record<string, unknown> = {
     id: merged.id,
@@ -764,6 +763,95 @@ describe('s2-resource - Control type: OMBC', () => {
 
     expect(status).toBeDefined()
     expect(status!.payload.message.active_operation_mode_id).toBe('mode-standby')
+  })
+
+  it('keeps the mode confirmed last over the configured default mode after a redeploy', () => {
+    const sd = JSON.parse(OMBC_SYSTEM_DESCRIPTION)
+    sd.operationModes.push({ ...sd.operationModes[0], id: 'mode-on', diagnostic_label: 'On' })
+    const config = { transport: 'external', controlType: 'ombc', systemDescription: JSON.stringify(sd), defaultOperationModeId: 'mode-standby' }
+    const { handlers, nodeContext } = setupNode(config)
+    connectAndSelectOmbc(handlers)
+    handlers.input({ topic: 'ModeConfirmation', payload: { id: 'mode-on' } }, jest.fn(), jest.fn())
+    handlers.input({ payload: { command: 'Disconnect', cemId: 'cem-1' } }, jest.fn(), jest.fn())
+
+    const redeployed = setupNode(config, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    connectAndSelectOmbc(redeployed.handlers)
+
+    const status = outputAt(redeployed.node, 0).find((m) => {
+      const payload = (m as { payload?: { message?: { message_type?: string } } }).payload
+      return payload?.message?.message_type === MessageType.OMBC_STATUS
+    }) as { payload: { message: { active_operation_mode_id: string } } } | undefined
+    expect(status!.payload.message.active_operation_mode_id).toBe('mode-on')
+  })
+
+  it('reports no deleted mode after a redeploy that kept the CEM\'s status', () => {
+    const sd = JSON.parse(OMBC_SYSTEM_DESCRIPTION)
+    const nodeContext = {}
+    const withOn = setupNode({ transport: 'external', controlType: 'ombc', systemDescription: JSON.stringify({ ...sd, operationModes: [...sd.operationModes, { ...sd.operationModes[0], id: 'mode-on' }] }) }, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    connectAndSelectOmbc(withOn.handlers)
+    withOn.handlers.input({ topic: 'ModeConfirmation', payload: { id: 'mode-on' } }, jest.fn(), jest.fn())
+
+    const { node, handlers } = setupNode({ transport: 'external', controlType: 'ombc', systemDescription: OMBC_SYSTEM_DESCRIPTION }, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    connectAndSelectOmbc(handlers)
+
+    const status = outputAt(node, 0).find((m) => {
+      const payload = (m as { payload?: { message?: { message_type?: string } } }).payload
+      return payload?.message?.message_type === MessageType.OMBC_STATUS
+    })
+    expect(status).toBeUndefined()
+  })
+
+  it('keeps the mode confirmed last on the first deploy after an upgrade', () => {
+    const sd = JSON.parse(OMBC_SYSTEM_DESCRIPTION)
+    const systemDescription = JSON.stringify({ ...sd, operationModes: [...sd.operationModes, { ...sd.operationModes[0], id: 'mode-on' }] })
+    // A context kept by an earlier version: the mode confirmed last, and no record of the Default mode.
+    const nodeContext = { s2OmbcDefaultStatus: { activeOperationModeId: 'mode-on', operationModeFactor: 1 } }
+
+    const { node, handlers } = setupNode({ transport: 'external', controlType: 'ombc', systemDescription, defaultOperationModeId: 'mode-standby' }, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    connectAndSelectOmbc(handlers)
+
+    const status = outputAt(node, 0).find((m) => {
+      const payload = (m as { payload?: { message?: { message_type?: string } } }).payload
+      return payload?.message?.message_type === MessageType.OMBC_STATUS
+    }) as { payload: { message: { active_operation_mode_id: string } } } | undefined
+    expect(status!.payload.message.active_operation_mode_id).toBe('mode-on')
+  })
+
+  it('confirms the default mode again after a redeploy that deleted the mode confirmed last', () => {
+    const sd = JSON.parse(OMBC_SYSTEM_DESCRIPTION)
+    const nodeContext = {}
+    const withOn = setupNode({ transport: 'external', controlType: 'ombc', systemDescription: JSON.stringify({ ...sd, operationModes: [...sd.operationModes, { ...sd.operationModes[0], id: 'mode-on' }] }), defaultOperationModeId: 'mode-standby' }, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    withOn.handlers.input({ topic: 'ModeConfirmation', payload: { id: 'mode-on' } }, jest.fn(), jest.fn())
+
+    const { node, handlers } = setupNode({ transport: 'external', controlType: 'ombc', systemDescription: OMBC_SYSTEM_DESCRIPTION, defaultOperationModeId: 'mode-standby' }, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    connectAndSelectOmbc(handlers)
+
+    const status = outputAt(node, 0).find((m) => {
+      const payload = (m as { payload?: { message?: { message_type?: string } } }).payload
+      return payload?.message?.message_type === MessageType.OMBC_STATUS
+    }) as { payload: { message: { active_operation_mode_id: string } } } | undefined
+    expect(status!.payload.message.active_operation_mode_id).toBe('mode-standby')
+  })
+
+  it.each([
+    ['to another mode', ['mode-standby', 'mode-on'], 'mode-standby', 'mode-on'],
+    ['to None and back', ['mode-standby', '', 'mode-standby'], 'mode-on', 'mode-standby']
+  ])('confirms a default mode changed %s after a redeploy', (_, defaultModes, confirmed, expected) => {
+    const sd = JSON.parse(OMBC_SYSTEM_DESCRIPTION)
+    const systemDescription = JSON.stringify({ ...sd, operationModes: [...sd.operationModes, { ...sd.operationModes[0], id: 'mode-on' }] })
+    const nodeContext = {}
+    const deploy = (defaultOperationModeId: string) => setupNode({ transport: 'external', controlType: 'ombc', systemDescription, defaultOperationModeId }, DEFAULT_CEM_CONFIG, DEFAULT_DBUS_CONFIG, nodeContext)
+    deploy(defaultModes[0]).handlers.input({ topic: 'ModeConfirmation', payload: { id: confirmed } }, jest.fn(), jest.fn())
+    defaultModes.slice(1, -1).forEach(deploy)
+
+    const { node, handlers } = deploy(defaultModes[defaultModes.length - 1])
+    connectAndSelectOmbc(handlers)
+
+    const status = outputAt(node, 0).find((m) => {
+      const payload = (m as { payload?: { message?: { message_type?: string } } }).payload
+      return payload?.message?.message_type === MessageType.OMBC_STATUS
+    }) as { payload: { message: { active_operation_mode_id: string } } } | undefined
+    expect(status!.payload.message.active_operation_mode_id).toBe(expected)
   })
 
   it('reports an error instead of throwing when defaultOperationModeId does not match any configured mode', () => {
